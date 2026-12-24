@@ -1,0 +1,15 @@
+{
+  "profile_id": "jj_xiangqi_720x1600",
+  "width": 720,
+  "height": 1600,
+  "orientation": "portrait",
+  "device_model": "android-720x1600",
+  "app_package": "jj_xiangqi",
+  "skin_id": "jj_default",
+  "x0": 49.0,
+  "y0": 457.0,
+  "dx": 77.875,
+  "dy": 75.111,
+  "flip": true,
+  "notes": "标定自用户样本截图：左上交叉点 (49,457)、右下交叉点 (672,1133)；屏幕红上黑下 flip=true"
+}

@@ -1,0 +1,41 @@
+象棋师父（xiangqi-shifu）v3.1
+Copyright (c) 2026 ithuaji233
+本项目自身代码以 MIT License 发布，全文见 LICENSE 文件。
+
+本产品包含或依赖以下第三方作品，其版权归各自作者所有，并按各自许可使用（完整清单见 THIRD_PARTY.md）：
+
+1. xiangqiboard.js（含 xiangqiboard.css）
+   Copyright 2013 Chris Oakman
+   Copyright 2018-2020 lengyanyu258
+   MIT License — https://github.com/lengyanyu258/xiangqiboardjs
+   仓库内路径：web/vendor/xiangqiboardjs/（未修改，随附 LICENSE.md）
+
+2. jQuery v3.5.0
+   Copyright JS Foundation and other contributors — https://jquery.com/
+   MIT License
+   仓库内路径：web/vendor/jquery/（未修改，随附 LICENSE.txt）
+
+3. Xiangqi “gmchess style wood piece set and board”（14 个棋子 SVG 与棋盘 SVG）
+   Copyright (c) Kadagaden — https://github.com/Kadagaden/chess-pieces
+   Licensed under Creative Commons Attribution 4.0 International (CC-BY-4.0)
+   https://creativecommons.org/licenses/by/4.0/
+   许可全文：web/public/assets/pieces/gmchess_wood/LICENSE.txt
+   修改说明：棋子与棋盘 SVG 经 svgo 压缩（multipass, floatPrecision 0），视觉不变。
+   仓库内路径：web/public/assets/pieces/gmchess_wood/、web/public/assets/boards/xiangqi_gmchess_wood.svg
+
+4. 其他依赖（不随仓库分发，由使用者自行安装）：
+   - Pikafish（GPL-3.0）— 以独立子进程 + UCI 协议调用，不链接、不随包；
+     如整包分发含引擎二进制与 NNUE，须自行附 GPL-3.0 全文与对应源码获取方式。
+     上游：https://github.com/official-pikafish/Pikafish
+   - Pikafish NNUE 权重（训练数据 Pika Xiangqi Zero，ODbL）— 不随包。
+   - Python：numpy（BSD-3-Clause）、OpenCV（Apache-2.0）、FastAPI（MIT）、uvicorn（BSD-3-Clause）、
+     websockets（BSD-3-Clause）、pydantic（MIT）、PyYAML（MIT）、cchess（LGPL-3.0-or-later）、
+     openai（Apache-2.0）、Jinja2（BSD-3-Clause）、可选 pywebview（BSD-3-Clause）/ pythonnet（MIT）/
+     pynput（LGPL-3.0）。
+   - 前端构建：Vue 3（MIT，运行时代码打入 web/dist）、Vite（MIT）、TypeScript（Apache-2.0）、
+     vue-tsc（MIT）、svgo（MIT）、@vitejs/plugin-vue（MIT）。
+   - 可选外部工具：adb / Android platform-tools（Google SDK 条款）、scrcpy（Apache-2.0，仅投屏，不参与识别）。
+   - 解说模型服务：默认调用阿里云 MaaS 上的 deepseek-v4.1-flash-1214（OpenAI 兼容接口），可配置替换。
+
+本项目仅用于中国象棋的学习、复盘与技术研究，不提供自动落子、输入注入或绕过游戏保护的能力；
+使用本软件产生的一切后果由使用者自行承担。

@@ -1,0 +1,234 @@
+<script setup lang="ts">
+import { computed, nextTick, ref, watch } from 'vue';
+import { cpLossLabel, formatScore } from '../format';
+import { errorHint } from '../errors';
+import type { BlindResult, GlossaryTerm } from '../types';
+
+interface Props {
+  text: string;
+  streaming: boolean;
+  degraded: boolean;
+  degradedReason: string | null;
+  errorCode: string | null;
+  attempts: number;
+  model: string;
+  cached: boolean;
+  depth: number;
+  stepsCount: number;
+  glossary: Record<string, GlossaryTerm>;
+  focusStep: string | null;
+  blindResult?: BlindResult | null;
+}
+
+const props = withDefaults(defineProps<Props>(), { blindResult: null });
+const emit = defineEmits<{ (e: 'focus-step', id: string): void }>();
+
+const rootRef = ref<HTMLElement | null>(null);
+
+const SECTION_TITLES = ['对方这一步', '他在想什么', '如果你不管', '引擎建议', '学到一招'];
+
+interface Section {
+  title: string;
+  body: string;
+}
+
+const sections = computed<Section[]>(() => {
+  const text = props.text || '';
+  const re = new RegExp(`(?:^|\\n)\\s*(${SECTION_TITLES.join('|')})\\s*[：:]\\s*`, 'g');
+  const matches: { title: string; start: number; end: number }[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    matches.push({ title: m[1], start: m.index, end: m.index + m[0].length });
+  }
+  if (!matches.length) {
+    const t = text.trim();
+    return t ? [{ title: '解说', body: t }] : [];
+  }
+  const out: Section[] = [];
+  for (let i = 0; i < matches.length; i++) {
+    const cur = matches[i];
+    const nextStart = i + 1 < matches.length ? matches[i + 1].start : text.length;
+    out.push({ title: cur.title, body: text.slice(cur.end, nextStart).trim() });
+  }
+  return out;
+});
+
+interface Matcher {
+  re: RegExp;
+  map: Map<string, GlossaryTerm>;
+}
+
+const matcher = computed<Matcher>(() => {
+  const entries: { needle: string; term: GlossaryTerm }[] = [];
+  for (const key of Object.keys(props.glossary || {})) {
+    const t = props.glossary[key];
+    if (!t || !t.term) continue;
+    const needles = [t.term, ...(t.aliases || [])].filter(Boolean);
+    for (const n of needles) entries.push({ needle: n, term: t });
+  }
+  entries.sort((a, b) => b.needle.length - a.needle.length);
+  const map = new Map<string, GlossaryTerm>();
+  for (const e of entries) if (!map.has(e.needle)) map.set(e.needle, e.term);
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const alts = entries.map((e) => esc(e.needle));
+  const pattern = alts.length ? `(${alts.join('|')}|\\[S\\d+\\])` : '(\\[S\\d+\\])';
+  try {
+    return { re: new RegExp(pattern, 'g'), map };
+  } catch {
+    return { re: /(\[S\d+\])/g, map: new Map() };
+  }
+});
+
+interface Token {
+  kind: 'text' | 'term' | 'cite';
+  text: string;
+  title?: string;
+  step?: string;
+}
+
+interface RenderSent {
+  tokens: Token[];
+  cites: string[];
+  hl: boolean;
+}
+
+interface RenderSection {
+  title: string;
+  sents: RenderSent[];
+}
+
+function tokenize(text: string): Token[] {
+  const mt = matcher.value;
+  const re = mt.re;
+  const map = mt.map;
+  const out: Token[] = [];
+  let last = 0;
+  re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push({ kind: 'text', text: text.slice(last, m.index) });
+    const hit = m[1];
+    const cm = /^\[(S\d+)\]$/.exec(hit);
+    if (cm) {
+      out.push({ kind: 'cite', text: hit, step: cm[1] });
+    } else {
+      const term = map.get(hit);
+      if (term) out.push({ kind: 'term', text: hit, title: `${term.term}：${term.explanation}` });
+      else out.push({ kind: 'text', text: hit });
+    }
+    last = m.index + hit.length;
+    if (hit.length === 0) re.lastIndex = m.index + 1;
+  }
+  if (last < text.length) out.push({ kind: 'text', text: text.slice(last) });
+  return out;
+}
+
+const rendered = computed<RenderSection[]>(() => {
+  const focus = props.focusStep;
+  return sections.value.map((sec) => {
+    const rawSents = sec.body
+      .split(/(?<=[。！？；\n])/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const sents: RenderSent[] = rawSents.map((s) => {
+      const tokens = tokenize(s);
+      const cites = tokens.filter((t) => t.kind === 'cite' && t.step).map((t) => t.step as string);
+      return { tokens, cites, hl: !!focus && cites.includes(focus) };
+    });
+    return { title: sec.title, sents };
+  });
+});
+
+function hasFocus(sec: RenderSection): boolean {
+  return sec.sents.some((s) => s.hl);
+}
+
+watch(
+  () => props.focusStep,
+  (id) => {
+    if (!id) return;
+    void nextTick(() => {
+      const el = rootRef.value?.querySelector('.comm-card.highlight');
+      (el as HTMLElement | null)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  },
+);
+
+function clickCite(step?: string): void {
+  if (step) emit('focus-step', step);
+}
+</script>
+
+<template>
+  <section ref="rootRef" class="card">
+    <div class="card-head">
+      <span>解说</span>
+      <span class="badge blue">来源 Pikafish · 深度 {{ depth }} · 链 {{ stepsCount }} 步</span>
+      <span v-if="model" class="badge" title="解说模型">{{ model }}</span>
+      <span v-if="cached" class="badge" title="命中本地缓存">缓存</span>
+      <span v-if="attempts > 1" class="badge warn" title="校验失败后重试次数">重试 {{ attempts - 1 }} 次</span>
+      <span class="spacer"></span>
+      <span v-if="streaming" class="small muted">生成中…</span>
+    </div>
+
+    <div class="comm-source">
+      <strong>AI 解说</strong>
+      <span>解说由 AI 生成，所有着法与结论均来自 <b>Pikafish</b> 的可复现实验；点击 [S#] 可联动高亮对应逻辑链实验。</span>
+    </div>
+
+    <div v-if="blindResult" class="blind-result">
+      <div style="font-weight: 600; margin-bottom: 4px">盲测结果：先想后看</div>
+      <div class="row">
+        <span>
+          你的走法：<b>{{ blindResult.user_cn || blindResult.user_move }}</b>（{{ formatScore(blindResult.user_score_type, blindResult.user_score_red) }}）
+        </span>
+        <span>
+          引擎推荐：<b>{{ blindResult.best_cn || blindResult.best_move || '—' }}</b>（{{ formatScore(blindResult.best_score_type, blindResult.best_score_red) }}）
+        </span>
+      </div>
+      <div class="row" style="margin-top: 4px">
+        <span>损失：<b>{{ blindResult.cp_loss != null ? blindResult.cp_loss + ' cp' : '—' }}</b>（{{ cpLossLabel(blindResult.cp_loss) }}）</span>
+        <span v-if="blindResult.punish_move">对方惩罚：<b>{{ blindResult.punish_cn || blindResult.punish_move }}</b></span>
+      </div>
+      <div v-if="blindResult.punish_pv && blindResult.punish_pv.length" class="small muted" style="margin-top: 4px">
+        惩罚变例：{{ blindResult.punish_pv.join(' ') }}
+      </div>
+      <div v-if="blindResult.best_move && blindResult.user_move === blindResult.best_move" class="small" style="color: var(--accent-dark); margin-top: 4px">
+        你与引擎首选一致，很好！
+      </div>
+    </div>
+
+    <div v-if="degraded" class="degraded-note">
+      解说已降级为简版<template v-if="errorCode"> · {{ errorCode }}（{{ errorHint(errorCode) }}）</template><template v-if="degradedReason"> · {{ degradedReason }}</template>
+    </div>
+
+    <div v-if="streaming && !text" class="muted small comm-typing">正在生成解说…</div>
+    <div v-if="!streaming && !text && !sections.length" class="muted small">尚无解说。完成一次分析后这里会生成五段讲解。</div>
+
+    <template v-for="sec in rendered" :key="sec.title">
+      <div class="comm-card" :class="{ highlight: hasFocus(sec) }">
+        <h4>{{ sec.title }}</h4>
+        <template v-if="sec.sents.length">
+          <p v-for="(s, i) in sec.sents" :key="i" class="sent-seg" :class="{ hl: s.hl }">
+            <template v-for="(t, j) in s.tokens" :key="j">
+              <span v-if="t.kind === 'term'" class="term" :title="t.title">{{ t.text }}</span>
+              <button
+                v-else-if="t.kind === 'cite'"
+                class="cite"
+                :class="{ active: focusStep === t.step }"
+                :title="`联动逻辑链实验 ${t.step}`"
+                @click="clickCite(t.step)"
+              >
+                {{ t.text }}
+              </button>
+              <template v-else>{{ t.text }}</template>
+            </template>
+          </p>
+        </template>
+        <p v-else-if="streaming" class="muted small comm-typing">…</p>
+      </div>
+    </template>
+
+    <div v-if="streaming && text" class="small muted comm-typing">正在生成…</div>
+  </section>
+</template>

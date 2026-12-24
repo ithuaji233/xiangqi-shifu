@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>象棋师父 · 棋盘标定</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft YaHei", system-ui, sans-serif; background: #1c1f26; color: #e8e6e3; }
+  header { padding: 12px 20px; border-bottom: 1px solid #333; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 18px; margin: 0; }
+  #status { font-size: 13px; color: #9fb3c8; }
+  main { display: flex; gap: 20px; padding: 16px 20px; align-items: flex-start; }
+  .canvas-wrap { flex: 1 1 auto; min-width: 0; }
+  #stage { position: relative; display: inline-block; max-width: 100%; line-height: 0; }
+  #shot { max-width: 100%; max-height: calc(100vh - 140px); display: block; cursor: crosshair; }
+  .marker { position: absolute; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
+            border: 2px solid #ffd54f; background: rgba(255, 213, 79, .35); pointer-events: none; display: none; }
+  .hint { font-size: 13px; color: #9fb3c8; margin: 10px 0 0; }
+  .form { flex: 0 0 300px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+  .form label { display: flex; flex-direction: column; gap: 4px; }
+  .form label.row { flex-direction: row; align-items: center; gap: 8px; }
+  input, select, textarea { background: #262a33; color: #e8e6e3; border: 1px solid #3d4452;
+                           border-radius: 6px; padding: 6px 8px; font: inherit; }
+  button { background: #c62828; color: #fff; border: 0; border-radius: 6px; padding: 9px 12px;
+           font: inherit; cursor: pointer; }
+  button:hover { background: #e53935; }
+  #result { background: #15181d; border: 1px solid #333; border-radius: 6px; padding: 8px;
+            max-height: 220px; overflow: auto; white-space: pre-wrap; font-size: 12px; margin: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>棋盘标定</h1>
+  <div id="status">加载截图中…</div>
+</header>
+<main>
+  <section class="canvas-wrap">
+    <div id="stage">
+      <img id="shot" alt="当前截图">
+      <div id="marker1" class="marker"></div>
+      <div id="marker2" class="marker"></div>
+    </div>
+    <p class="hint">依次点击棋盘网格的 <b>左上交叉点</b> 与 <b>右下交叉点</b>（即最左上、最右下棋子所在位置的中心）。</p>
+  </section>
+  <section class="form">
+    <label>回放帧 <select id="frame"><option value="">默认（初始局面帧）</option></select></label>
+    <label>profile_id <input id="profile_id" placeholder="留空自动生成"></label>
+    <label>device_model <input id="device_model" value="android"></label>
+    <label>app_package <input id="app_package" value="jj_xiangqi"></label>
+    <label>skin_id <input id="skin_id" value="jj_default"></label>
+    <label class="row"><input type="checkbox" id="flip" checked> 红方在屏幕上方（flip=true）</label>
+    <label>已知 FEN（用于模板自举）
+      <textarea id="known_fen" rows="3" placeholder="rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1"></textarea>
+    </label>
+    <button id="save">保存标定</button>
+    <pre id="result"></pre>
+  </section>
+</main>
+<script src="/calibrate.js"></script>
+</body>
+</html>

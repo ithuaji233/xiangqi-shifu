@@ -1,0 +1,58 @@
+device:
+  serial: null
+capture:
+  channel: replay            # replay（离线图片回放）| screencap（adb usb）
+  replay_dir: tests/golden/jj_xiangqi_720x1600
+  stable_gap_ms: 180
+  stable_tries: 3
+engine:
+  path: bin/pikafish.exe
+  eval_file: bin/pikafish.nnue
+  threads: 4
+  hash_mb: 512
+  multipv: 3
+  movetime_ms: 5000
+  show_wdl: true
+probe:
+  enabled: true
+  level: standard            # off | fast | standard | deep
+  threads: 1                 # 禁止 >1（R5 确定性）
+  hash_mb: 256
+  budget_ms: 2500
+  hard_deadline_ms: 6000
+  depth: 12
+  census_depth: 12
+  census_max_moves: 8
+  shallow_depth: 1
+  quality_depth: 14
+  mate_search:
+    plies: 5
+    movetime_ms: 1200
+  trap_delta_threshold: 80
+  tactical_gap_threshold: 120
+  enable_ablation: true
+  enable_rule_probe: true
+  keep_uci_logs: true
+llm:
+  base_url: https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1
+  model: deepseek-v4.1-flash-1214
+  api_key_env: XQ_API_KEY
+  enable_thinking: false     # 纯翻译任务，关闭推理
+  temperature: 0.3
+  top_p: 0.9
+  timeout_s: 20
+  difficulty: beginner
+  daily_token_limit: 200000
+ui:
+  host: 127.0.0.1               # 禁止 0.0.0.0
+  port: 0                       # 0 = OS 随机端口
+  window: { width: 1360, height: 900, min_width: 1180, min_height: 760 }
+  board_theme: gmchess_wood
+  show_secondary_arrows: true
+  show_threat_arrow: true
+  chain_panel_expanded: true
+  show_probe_commands: false
+  hotkeys: { analyze: f8, stop: f9, side: f10, deep: f11, blind: f12 }
+  auto_confirm_when_confident: true
+privacy:
+  save_captures: false

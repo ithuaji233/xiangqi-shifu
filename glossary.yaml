@@ -1,0 +1,102 @@
+version: "1.0"
+# 人工术语词典（不由 LLM 生成）。term/aliases 会被前端做纯文本匹配；explanation ≤ 30 字，面向零基础。
+terms:
+  - term: 出子
+    aliases: [出动大子, 开出大子]
+    explanation: 把车、马、炮等大子从底线开出来参加战斗。
+  - term: 大子
+    aliases: [强子]
+    explanation: 车、马、炮这三个战斗力最强的棋子。
+  - term: 先手
+    aliases: []
+    explanation: 轮到自己走、可以主动进攻或抢先的机会。
+  - term: 后手
+    aliases: []
+    explanation: 被对方牵着走、只能被动应对的局面。
+  - term: 中路
+    aliases: [中线, 中路纵线]
+    explanation: 棋盘正中间那条竖线（第五条纵线），直通双方老将。
+  - term: 子力
+    aliases: []
+    explanation: 棋盘上各棋子的总价值，常用来衡量谁的兵多将广。
+  - term: 将军
+    aliases: [照将]
+    explanation: 下一步就能吃掉对方的帅或将，对方必须马上应对。
+  - term: 应将
+    aliases: []
+    explanation: 被将军后必须立刻化解，比如躲帅、垫子或吃掉将军的子。
+  - term: 成杀
+    aliases: [绝杀, 强制杀, 杀棋]
+    explanation: 无论对方怎么应对都无法避免被将死。
+  - term: 停一手
+    aliases: [停一手的实验]
+    explanation: 假设我方这步不走、把走子权让给对方，看对方想干什么。
+  - term: 反事实
+    aliases: [假设局面, 假设性实验]
+    explanation: 假设当时走了另一种情况的实验，不是真实发生的棋。
+  - term: 静态评估
+    aliases: [静态分, 不看后续的形势判断]
+    explanation: 不往前算步数，只按当前棋盘子力与位置给出的形势分。
+  - term: 深算
+    aliases: [深层搜索, 深度搜索]
+    explanation: 让引擎往前推演很多步之后给出的结果。
+  - term: 浅算
+    aliases: [浅层搜索]
+    explanation: 只往前推演很少步数（通常一层）给出的粗略结果。
+  - term: 首选
+    aliases: [引擎首选, 第一选择]
+    explanation: 引擎给出的第一推荐的着法。
+  - term: 次选
+    aliases: [引擎次选, 第二选择]
+    explanation: 引擎给出的第二推荐的着法。
+  - term: 换子
+    aliases: [交换子力, 兑子]
+    explanation: 双方互相吃掉价值差不多的棋子，简化局面。
+  - term: 被捉
+    aliases: [被攻击, 受攻]
+    explanation: 自己的棋子正被对方盯着，有被吃掉的风险。
+  - term: 保护
+    aliases: [有根, 有保护]
+    explanation: 棋子被己方别的棋子看着，被吃后可以吃回来。
+  - term: 无根子
+    aliases: [没有保护]
+    explanation: 没有己方棋子保护的子，被吃后没法反击。
+  - term: 被捉的子
+    aliases: []
+    explanation: 正被对方攻击、可能丢掉的棋子。
+  - term: 失误
+    aliases: [小失误, 大漏, 漏着]
+    explanation: 明显不如更好走法的着法，常会白白吃亏。
+  - term: 分差
+    aliases: [落差]
+    explanation: 两步棋之间形势分数的差距，用来衡量走法好坏。
+  - term: 胜率
+    aliases: []
+    explanation: 引擎估计的结果概率，常见为赢、和、输三种。
+  - term: 搜索深度
+    aliases: [层数, 深度]
+    explanation: 引擎往前推演了几步，层数越高算得越深。
+  - term: 主变
+    aliases: [变化, 后续变化]
+    explanation: 引擎认为双方都会走的最好那一串着法。
+  - term: 候选着法
+    aliases: [候选, 候选普查]
+    explanation: 把几个看起来自然的走法放在同一组里比较分数。
+  - term: 战术
+    aliases: [战术陷阱, 陷阱]
+    explanation: 表面看不出、算深几层才发现的吃子、将军等组合手段。
+  - term: 开局
+    aliases: []
+    explanation: 对局刚开始、双方排兵布阵的阶段。
+  - term: 中局
+    aliases: []
+    explanation: 双方大子已经出动、战斗最激烈的阶段。
+  - term: 残局
+    aliases: []
+    explanation: 棋子所剩不多、靠兵和帅位定胜负的阶段。
+  - term: 置换表
+    aliases: []
+    explanation: 引擎用来缓存算过的局面、加快搜索的备忘录。
+  - term: 删子消融
+    aliases: []
+    explanation: 假设把某个棋子拿掉再看分数，衡量这个子有多重要。

@@ -1,0 +1,26 @@
+{
+  "profile_id": "jj_xiangqi_720x1600",
+  "width": 720,
+  "height": 1600,
+  "source": "用户手机截图（原 D:\\pj\\xq\\zy），按屏幕下方全局倒计时由大到小排序即时间先后",
+  "note": "相邻帧之间可能缺张，差分不保证 1 步",
+  "bootstrap": {
+    "countdown": "04:59",
+    "file": "img_v3_0218n_3847f476-1d61-42d4-882d-1134b7ba217g.webp",
+    "fen": "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 0 1"
+  },
+  "frames": [
+    {"countdown": "04:59", "file": "img_v3_0218n_3847f476-1d61-42d4-882d-1134b7ba217g.webp"},
+    {"countdown": "04:40", "file": "img_v3_0218n_5d298a1b-3467-461b-beb6-3ff988c8d23g.webp"},
+    {"countdown": "03:48", "file": "img_v3_0218n_43ac72b7-42b5-4ca4-b192-c6aec658d46g.webp"},
+    {"countdown": "03:41", "file": "img_v3_0218n_11e1b53c-0f8e-4825-bfd4-4a9db0bdee0g.webp"},
+    {"countdown": "03:26", "file": "img_v3_0218n_a3a4927f-ac00-4b51-bace-3191b7f53f8g.webp"},
+    {"countdown": "02:50", "file": "img_v3_0218n_88634a20-0ec0-4ba7-83c1-778165dbaaeg.webp"},
+    {"countdown": "02:14", "file": "img_v3_0218n_e3045af5-e99d-45ce-942b-36c495faa46g.webp"},
+    {"countdown": "02:01", "file": "img_v3_0218n_a6229021-608a-4a2a-845b-c6bde7489b2g.webp"},
+    {"countdown": "01:57", "file": "img_v3_0218n_186102fb-ff4e-4077-9fa2-f69b90d6ff1g.webp"},
+    {"countdown": "01:21", "file": "img_v3_0218n_2f5c53ca-e747-4e1e-a77b-4b4c9608c94g.webp"},
+    {"countdown": "01:06", "file": "img_v3_0218n_c68300b1-6d70-4cc6-8ba0-c540cc29774g.webp"},
+    {"countdown": "00:36", "file": "img_v3_0218n_d19f1fd5-d4cf-41fc-912d-bc60824451cg.webp"}
+  ]
+}
