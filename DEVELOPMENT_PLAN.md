@@ -116,7 +116,7 @@
 - [x] 前端：`web/dist` 可被服务挂载；页面无手机截图；反事实局面橙框+条幅。
 - [x] R4：全 API/WS payload 无图像字段（静态检查）。
 - [x] `bin/`、`.env`、`config.local.yaml` 不入库；THIRD_PARTY/README 署名齐全。
-- [ ] `git push` 成功到 `origin main`。
+- [x] `git push` 成功到 `origin main`。
 
 ## 7. 风险与对策（更新）
 
