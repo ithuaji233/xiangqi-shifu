@@ -109,7 +109,7 @@ const SUMMARY = computed(() => {
           <li>Vue 3 / Vite — MIT</li>
           <li>openai-python — Apache-2.0</li>
         </ul>
-        <p class="small muted">本项目自身代码以 MIT-NC（MIT Non-Commercial，仅限非商业使用）许可发布；完整版权与来源说明见仓库 LICENSE、NOTICE 与 THIRD_PARTY.md。</p>
+        <p class="small muted">本项目自身代码以 MIT + No Capture License（MITNC-1.1）许可发布；完整版权与来源说明见仓库 LICENSE、NOTICE 与 THIRD_PARTY.md。</p>
       </div>
     </div>
   </div>

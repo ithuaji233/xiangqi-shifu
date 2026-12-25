@@ -1,6 +1,6 @@
 象棋师父（xiangqi-shifu）v3.1
 Copyright (c) 2026 ithuaji233
-本项目自身代码以 MIT-NC（MIT Non-Commercial License，仅限非商业使用）发布，全文见 LICENSE 文件。
+本项目自身代码以 MIT + No Capture License（MITNC-1.1，SPDX: LicenseRef-MITNC-1.1，source-available 非 OSI 开源）发布，全文见 LICENSE 文件。
 
 本产品包含或依赖以下第三方作品，其版权归各自作者所有，并按各自许可使用（完整清单见 THIRD_PARTY.md）：
 

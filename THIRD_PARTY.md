@@ -1,7 +1,7 @@
 # 第三方组件与许可（THIRD_PARTY）
 
 本表逐项列明本项目使用的第三方组件：版本 / 提交、用途、许可、上游地址、是否随仓库分发、是否修改。
-本项目自身代码以 MIT-NC（MIT Non-Commercial License，仅限非商业使用）发布（见 [`LICENSE`](LICENSE)），以下组件均保留各自许可。
+本项目自身代码以 MIT + No Capture License（MITNC-1.1，SPDX: LicenseRef-MITNC-1.1）发布（见 [`LICENSE`](LICENSE)），以下组件均保留各自许可。
 
 ## 1. 随仓库分发的文件（vendored / assets）
 

@@ -38,7 +38,7 @@
   - 校准页 `/calibrate`（`web/public/calibrate.html` + `calibrate.js`）；构建产物 `web/dist/` 入库。
 - **调试与验收** `tools/debug_pipeline.py`、`tools/check_r4.py`、`tools/extract_engine.py`、`tools/dev/*`、`tests/golden/jj_xiangqi_720x1600/`
   - 12 张样本全链路（真实引擎 + 真实 LLM）门槛全部通过：FEN 7 项校验、3 个低置信格显式拦截、确定性 3 次一致、每帧 10–13 步链、100 条留档命令重放一致、受将 P0/P3 跳过、`go mate 5 movetime 1200` ≤1.4s、LLM 9 帧过 guard / 3 帧正确降级、断网与无 Key 模板兜底、R4 静态+在线 0 违规、引擎零退出。
-- **文档与合规**：`README.md`、`HANDOFF.md`、`DEVELOPMENT_PLAN.md`、`THIRD_PARTY.md`、`LICENSE`（MIT-NC，仅限非商业使用）、`NOTICE`、本文件；CC-BY-4.0 三处署名（README / 关于弹窗 / THIRD_PARTY）。
+- **文档与合规**：`README.md`、`HANDOFF.md`、`DEVELOPMENT_PLAN.md`、`THIRD_PARTY.md`、`LICENSE`（MITNC-1.1）、`NOTICE`、本文件；CC-BY-4.0 三处署名（README / 关于弹窗 / THIRD_PARTY）。
 
 ### 已知限制
 

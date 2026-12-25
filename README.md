@@ -361,8 +361,10 @@ xiangqi-shifu/
 - [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) — v3.1 落地规划（调研核实结论 + 实施方案 + 模块/验收清单）。
 - [`THIRD_PARTY.md`](THIRD_PARTY.md) — 第三方组件逐项许可与来源。
 - [`CHANGELOG.md`](CHANGELOG.md) — 版本变更记录。
-- [`LICENSE`](LICENSE)（MIT-NC）与 [`NOTICE`](NOTICE)。
+- [`LICENSE`](LICENSE)（MITNC-1.1）与 [`NOTICE`](NOTICE)。
 
 ## 许可
 
-本项目代码以 [MIT-NC（MIT Non-Commercial License）](LICENSE) 发布（Copyright © 2026 ithuaji233），仅限非商业用途；商业使用须事先取得版权持有人的书面许可。第三方组件保留各自许可，见 [`THIRD_PARTY.md`](THIRD_PARTY.md)。
+本项目代码以 [MIT + No Capture License（MITNC-1.1）](LICENSE) 发布（Copyright (c) 2026 ithuaji233；SPDX：`LicenseRef-MITNC-1.1`，source-available，非 OSI 开源）。协议原文取自 <https://github.com/the-shop/mitnc>（v1.1），仅将版权人替换为本项目作者。
+
+许可对任何**非排除方**授予使用、复制、修改、合并、发布、分发、再许可与出售的权利（商业使用、fork、转售均免费）；对「以公开第三方作品训练通用/基础模型后，封锁或降级公众合法研究，或将前沿能力仅限特邀/特权群体」的 AI 实验室及其受控集团（Excluded Party）保留全部权利（含 EU 2019/790 Art. 4(3) 文本与数据挖掘权），禁止其抓取、训练、蒸馏、评估、基准测试等一切使用；排除状态在连续 30 天公开可验证地整改后自动恢复。第三方组件保留各自许可，见 [`THIRD_PARTY.md`](THIRD_PARTY.md)。
