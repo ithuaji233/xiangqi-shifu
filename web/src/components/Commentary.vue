@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { cpLossLabel, formatScore, intentLabel, myWdl, pct, scoreLabel } from '../format';
+import { cpLossLabel, formatScore, intentLabel, myWdl, pct } from '../format';
 import { errorHint } from '../errors';
 import { state, testLlm } from '../store';
 import type { BlindResult, GlossaryTerm } from '../types';
@@ -149,6 +149,7 @@ interface SumToken {
 const summary = computed<SumToken[] | null>(() => {
   if (!props.text) return null;
   const facts = state.facts;
+  const side = state.board.my_side;
   const lines = [...state.engine.lines].sort((a, b) => a.multipv - b.multipv);
   const top = lines.find((l) => l.score_red !== null && l.score_red !== undefined) || lines[0] || null;
   const stepIds = new Set((state.chain?.steps || []).map((s) => s.id));
@@ -159,62 +160,94 @@ const summary = computed<SumToken[] | null>(() => {
     if (id && stepIds.has(id)) out.push({ kind: 'cite', text: `[${id}]`, step: id });
   };
 
-  const olm = facts?.opponent_last_move;
-  if (olm?.cn) {
-    pushText('对方上一手走 ');
-    pushStrong(olm.cn);
-    const extra: string[] = [];
-    if (olm.captured) extra.push('吃掉一子');
-    if (olm.gives_check) extra.push('并将军');
-    if (extra.length) pushText(`（${extra.join('，')}）`);
-    pushText('；');
+  const rawScore = top?.score_red;
+  const myScore = rawScore === null || rawScore === undefined ? null : side === 'w' ? rawScore : -rawScore;
+  const mate = top?.score_type === 'mate';
+  let mood: 'good' | 'mid' | 'bad' = 'mid';
+  let stateText = '';
+  if (myScore !== null) {
+    if (mate) {
+      if (myScore > 0) {
+        mood = 'good';
+        stateText = '你这边已经有杀棋了';
+      } else {
+        mood = 'bad';
+        stateText = '对方马上就能将死你，非常危险';
+      }
+    } else if (myScore >= 350) {
+      mood = 'good';
+      stateText = '你现在优势很大';
+    } else if (myScore >= 150) {
+      mood = 'good';
+      stateText = '你现在占着上风';
+    } else if (myScore >= 50) {
+      mood = 'good';
+      stateText = '你现在略占上风';
+    } else if (myScore > -50) {
+      stateText = '现在双方差不多';
+    } else if (myScore > -150) {
+      mood = 'bad';
+      stateText = '你现在有点吃紧';
+    } else if (myScore > -350) {
+      mood = 'bad';
+      stateText = '你现在比较被动';
+    } else {
+      mood = 'bad';
+      stateText = '你现在劣势很大';
+    }
   }
 
-  if (top && top.score_red !== null && top.score_red !== undefined) {
-    pushText('当前局面');
-    pushStrong(`${scoreLabel(top.score_type, top.score_red)}（${formatScore(top.score_type, top.score_red)}）`);
-    pushText('；');
+  const olm = facts?.opponent_last_move;
+  if (olm?.cn) {
+    pushText('对方刚走了');
+    pushStrong(olm.cn);
+    const tags: string[] = [];
+    if (olm.captured) tags.push('还吃了你一个子');
+    if (olm.gives_check) tags.push('顺便带着将军');
+    if (tags.length) pushText(`，${tags.join('，')}`);
+    pushText('。');
+  }
+  if (stateText) {
+    pushStrong(stateText);
+    pushText('。');
   }
 
   const reply = facts?.our_replies?.[0];
   const bestCn = reply?.cn || top?.best_cn || '';
+  const tp = facts?.threat_probe;
+  const tpOk = !!(tp && tp.status === 'ok' && tp.cn);
+  const ic = !tpOk && facts?.intent_candidates?.length ? facts.intent_candidates[0] : null;
+  const icLabel = ic ? intentLabel(ic.id) : '';
+
   if (bestCn) {
-    pushText('引擎建议你走 ');
+    pushText(mood === 'bad' ? '现在最好赶紧走' : '现在最好走');
     pushStrong(bestCn);
     pushCite(reply?.chain_steps?.[0]);
-    pushText('；');
+    pushText('。');
   }
-
-  const tp = facts?.threat_probe;
-  if (tp && tp.status === 'ok' && tp.cn) {
-    pushText('如果不管，对方可能走 ');
-    pushStrong(tp.cn);
-    pushCite(tp.step);
-    pushText('；');
-  } else if (facts?.intent_candidates?.length) {
-    const ic = facts.intent_candidates[0];
-    const label = intentLabel(ic.id);
-    if (label) {
-      pushText('对方意图偏向 ');
-      pushStrong(label);
-      pushCite(ic.supporting_steps?.[0]);
-      pushText('；');
-    }
-  }
-
-  const mw = top ? myWdl(top.wdl_red, state.board.my_side) : null;
-  if (mw) {
-    pushText(`你执${state.board.my_side === 'w' ? '红' : '黑'}，胜率约 `);
-    pushStrong(pct(mw.win));
+  if (tpOk) {
+    pushText('要是放着不管，对方下一步很可能会走');
+    pushStrong(tp!.cn as string);
+    pushCite(tp!.step);
+    pushText('。');
+  } else if (icLabel) {
+    pushText('看对方的架势，是想');
+    pushStrong(icLabel);
+    pushCite(ic!.supporting_steps?.[0]);
     pushText('。');
   }
 
-  if (!out.length) return null;
-  const lastTok = out[out.length - 1];
-  if (lastTok.kind === 'text' && lastTok.text.endsWith('；')) {
-    lastTok.text = `${lastTok.text.slice(0, -1)}。`;
+  const mw = top ? myWdl(top.wdl_red, side) : null;
+  if (mw) {
+    pushText(`你现在执${side === 'w' ? '红' : '黑'}，胜率大概 `);
+    pushStrong(pct(mw.win));
+    if (mw.win >= 0.65) pushText('，稳住就行。');
+    else if (mw.win >= 0.45) pushText('，还有得下。');
+    else if (mw.win >= 0.25) pushText('，得认真应对。');
+    else pushText('，要特别小心。');
   }
-  return out;
+
+  return out.length ? out : null;
 });
 
 function hasFocus(sec: RenderSection): boolean {

@@ -122,15 +122,28 @@ const overlayData = computed<OverlayData>(() => {
     if (state.settings.show_threat_arrow) {
       const tp = state.facts?.threat_probe;
       if (tp && tp.status === 'ok' && tp.iccs) {
-        const mv = parseMove(tp.iccs);
-        if (mv) {
+        const steps = state.chain?.steps || [];
+        const p3 = steps.find((s) => s.id === tp.step && s.probe === 'P3') || steps.find((s) => s.probe === 'P3');
+        const raw = p3 && Array.isArray(p3.measurement?.lines) ? (p3.measurement.lines as Record<string, unknown>[]) : [];
+        const items: { iccs: string; cn: string }[] = [];
+        for (const l of [...raw].sort((a, b) => Number(a.rank || 99) - Number(b.rank || 99))) {
+          if (!l || typeof l.iccs !== 'string' || !l.iccs) continue;
+          if (items.some((it) => it.iccs === l.iccs)) continue;
+          items.push({ iccs: l.iccs, cn: typeof l.cn === 'string' && l.cn ? l.cn : l.iccs });
+        }
+        if (!items.length) items.push({ iccs: tp.iccs, cn: tp.cn || tp.iccs });
+        const kinds: ArrowKind[] = ['threat', 'threat2', 'threat3'];
+        const marks = ['①', '②', '③'];
+        items.slice(0, 3).forEach((it, idx) => {
+          const mv = parseMove(it.iccs);
+          if (!mv) return;
           arrows.push({
             from: mv.from,
             to: mv.to,
-            kind: 'threat',
-            title: `对方威胁 ${tp.cn || tp.iccs}`,
+            kind: kinds[idx],
+            title: `对方威胁${marks[idx]}${idx === 0 ? '（最大）' : ''} ${it.cn}`,
           });
-        }
+        });
       }
     }
     if (state.ui.previewMove) {
@@ -293,7 +306,7 @@ const editMode = computed(() => state.ui.editMode);
 
 const legendItems = computed(() => {
   const present = new Set(overlayData.value.arrows.map((a) => a.kind));
-  return (['best', 'second', 'third', 'preview', 'threat'] as ArrowKind[])
+  return (['best', 'second', 'third', 'preview', 'threat', 'threat2', 'threat3'] as ArrowKind[])
     .filter((k) => present.has(k))
     .map((k) => ({ kind: k, label: ARROW_STYLE[k].label, color: ARROW_STYLE[k].color }));
 });

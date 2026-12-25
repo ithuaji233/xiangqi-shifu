@@ -45,7 +45,7 @@ llm:
   difficulty: beginner
   daily_token_limit: 200000
 ui:
-  host: 127.0.0.1               # 禁止 0.0.0.0
+  host: 0.0.0.0                 # 监听地址：0.0.0.0 = 局域网可访问（接口与 WS 仍需 token）；127.0.0.1 = 仅本机
   port: 0                       # 0 = OS 随机端口
   window: { width: 1360, height: 900, min_width: 1180, min_height: 760 }
   board_theme: gmchess_wood

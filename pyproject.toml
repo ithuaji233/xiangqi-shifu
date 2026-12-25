@@ -7,7 +7,7 @@ name = "xiangqi-shifu"
 version = "3.1.0"
 description = "象棋师父：手动抓帧 → 映射棋盘 → Pikafish 白箱逻辑链 → LLM 翻译解说"
 requires-python = ">=3.11,<3.13"
-license = { text = "MIT" }
+license = { text = "MIT-NC" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

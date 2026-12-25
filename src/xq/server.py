@@ -1,7 +1,7 @@
 """FastAPI 服务层（M8）：REST + WebSocket + 安全中间件 + /calibrate 独立标定路由。
 
 安全（§5.5）：
-- 只接受本机连接；REST 全部校验 X-Session-Token；WS 首帧校验 token；
+- 监听地址由 ui.host 控制（默认 0.0.0.0，局域网可访问）；REST 全部校验 X-Session-Token；WS 首帧校验 token；
 - CSP 固定、关闭 CORS、/docs 仅 debug；
 - /api/* 与 WS payload 严禁图像字段（R4），唯一图像路由是 /calibrate/frame。
 """
@@ -29,10 +29,9 @@ from .pipeline import LEVELS, Pipeline
 from .reader import Profile, TemplateSet
 
 CSP = (
-    "default-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:*; "
+    "default-src 'self'; img-src 'self' data:; connect-src 'self' ws: wss:; "
     "script-src 'self'; style-src 'self' 'unsafe-inline'"
 )
-LOCAL_HOSTS = {"127.0.0.1", "::1", "localhost", "testclient", "::ffff:127.0.0.1"}
 PROTECTED_PATHS = {"/calibrate/frame", "/calibrate/save"}
 DIST_DIR = ROOT / "web" / "dist"
 PUBLIC_DIR = ROOT / "web" / "public"
@@ -127,10 +126,6 @@ class Hub:
                 self.clients.discard(ws)
 
 
-def _host_allowed(host: str | None) -> bool:
-    return (host or "") in LOCAL_HOSTS
-
-
 def _token_ok(candidate: str | None, token: str) -> bool:
     if not isinstance(candidate, str):
         return False
@@ -205,9 +200,6 @@ def create_app(
 
     @app.middleware("http")
     async def security_middleware(request: Request, call_next):
-        host = request.client.host if request.client else ""
-        if not _host_allowed(host):
-            return JSONResponse({"ok": False, "error": "forbidden_host"}, status_code=403)
         path = request.url.path
         if path.startswith("/api/") or path in PROTECTED_PATHS:
             cand = request.headers.get("x-session-token")
@@ -234,9 +226,6 @@ def create_app(
     # ------------------------------------------------------------------ WebSocket
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket):
-        if not _host_allowed(ws.client.host if ws.client else ""):
-            await ws.close(code=4403)
-            return
         await ws.accept()
         try:
             raw = await asyncio.wait_for(ws.receive_text(), timeout=5.0)

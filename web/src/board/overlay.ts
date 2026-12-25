@@ -1,7 +1,7 @@
 /** 自研 SVG 覆盖层：坐标全部来自 xiangqiboard 渲染的 [data-square] 的 getBoundingClientRect 相对偏移。 */
 const NS = 'http://www.w3.org/2000/svg';
 
-export type ArrowKind = 'best' | 'second' | 'third' | 'preview' | 'threat';
+export type ArrowKind = 'best' | 'second' | 'third' | 'preview' | 'threat' | 'threat2' | 'threat3';
 
 export interface OverlayArrow {
   from: string;
@@ -18,17 +18,19 @@ export interface OverlayData {
   hints: string[];
 }
 
-/** 推荐等级配色：首选绿、次选蓝、第三候选紫、预览青、威胁橙（虚线）。 */
+/** 推荐等级配色：首选绿、次选蓝、第三候选紫、预览青、威胁按大小红→橙→黄（虚线箭头 + 点线框）。 */
 export const ARROW_STYLE: Record<ArrowKind, { color: string; label: string; width: number; dash?: boolean; opacity: number }> = {
   best: { color: '#16a34a', label: '首选', width: 0.15, opacity: 0.9 },
   second: { color: '#2563eb', label: '次选', width: 0.10, opacity: 0.84 },
   third: { color: '#9333ea', label: '第三候选', width: 0.085, opacity: 0.78 },
   preview: { color: '#0891b2', label: '预览', width: 0.12, opacity: 0.88 },
-  threat: { color: '#d97706', label: '对方威胁', width: 0.10, dash: true, opacity: 0.92 },
+  threat: { color: '#dc2626', label: '对方威胁①（最大）', width: 0.10, dash: true, opacity: 0.92 },
+  threat2: { color: '#f97316', label: '对方威胁②', width: 0.10, dash: true, opacity: 0.92 },
+  threat3: { color: '#eab308', label: '对方威胁③', width: 0.10, dash: true, opacity: 0.92 },
 };
 
-const KIND_RANK: Record<ArrowKind, number> = { best: 5, preview: 4, second: 3, third: 2, threat: 1 };
-const DRAW_ORDER: ArrowKind[] = ['threat', 'third', 'second', 'preview', 'best'];
+const KIND_RANK: Record<ArrowKind, number> = { best: 5, preview: 4, second: 3, third: 2, threat: 1.3, threat2: 1.2, threat3: 1.1 };
+const DRAW_ORDER: ArrowKind[] = ['threat3', 'threat2', 'threat', 'third', 'second', 'preview', 'best'];
 
 const sigMap = new WeakMap<SVGSVGElement, string>();
 

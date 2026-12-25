@@ -33,11 +33,11 @@ def _cli_emit(typ: str, payload: dict[str, Any]) -> None:
 
 
 class _ServerThread(threading.Thread):
-    def __init__(self, app: Any, sock: socket.socket, debug: bool):
+    def __init__(self, app: Any, sock: socket.socket, debug: bool, host: str = "127.0.0.1"):
         super().__init__(daemon=True, name="xq-uvicorn")
         port = sock.getsockname()[1]
         self.config = uvicorn.Config(
-            app, host="127.0.0.1", port=port,
+            app, host=host, port=port,
             log_level="info" if debug else "warning", access_log=debug,
         )
         self.server = uvicorn.Server(self.config)
@@ -98,25 +98,49 @@ def _run_window(url: str, port: int, token: str, args: argparse.Namespace, cfg: 
     return True
 
 
+def _lan_ips() -> list[str]:
+    """取本机局域网出口 IPv4（不发真实数据包，仅路由查找）。"""
+    ips: list[str] = []
+    for target in (("10.255.255.255", 1), ("8.8.8.8", 80)):
+        try:
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                probe.connect(target)
+                ip = probe.getsockname()[0]
+            finally:
+                probe.close()
+        except OSError:
+            continue
+        if ip and not ip.startswith("127.") and ip not in ips:
+            ips.append(ip)
+        if ips:
+            break
+    return ips
+
+
 def _serve(args: argparse.Namespace) -> int:
     cfg = get_config()
     if getattr(args, "source", None):
         cfg.data.setdefault("capture", {})["channel"] = args.source
+    host = str(cfg.get("ui.host", "0.0.0.0") or "0.0.0.0").strip() or "0.0.0.0"
     token = args.token or secrets.token_urlsafe(24)
     pipe = Pipeline(cfg, start_engines=False)
     app = create_app(cfg, pipeline=pipe, token=token, debug=args.debug, start_engines=True)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    sock.bind(("127.0.0.1", int(args.port or 0)))
+    sock.bind((host, int(args.port or 0)))
     sock.listen(16)
     port = int(sock.getsockname()[1])
-    st = _ServerThread(app, sock, bool(args.debug))
+    st = _ServerThread(app, sock, bool(args.debug), host=host)
     st.start()
     if not st.wait_started(30.0):
         print("服务启动失败：引擎或 lifespan 初始化超时", file=sys.stderr)
         return 1
     url = f"http://127.0.0.1:{port}/?token={token}"
-    print(f"象棋师父 v{__version__} 已启动：{url}")
+    print(f"象棋师父 v{__version__} 已启动：{url}（监听 {host}:{port}）")
+    if host in ("0.0.0.0", "::"):
+        for ip in _lan_ips():
+            print(f"局域网访问：http://{ip}:{port}/?token={token}")
     if args.window:
         if _run_window(url, port, token, args, cfg):
             return 0

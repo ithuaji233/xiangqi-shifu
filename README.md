@@ -84,7 +84,7 @@ cd ..
 | `probe.budget_ms / hard_deadline_ms` | `2500 / 6000` | 探针预算与硬截止 |
 | `probe.mate_search` | `{plies: 5, movetime_ms: 1200}` | `go mate 5 movetime 1200`，必须带时限 |
 | `llm.base_url / model / api_key_env` | MaaS / `deepseek-v4.1-flash-1214` / `XQ_API_KEY` | 可换任意 OpenAI 兼容端点 |
-| `ui.host / port` | `127.0.0.1 / 0` | 只 bind 本机；`0` = OS 随机端口 |
+| `ui.host / port` | `0.0.0.0 / 0` | 默认监听 `0.0.0.0`（局域网可访问，REST/WS 仍需 token）；设回 `127.0.0.1` 可仅本机 |
 | `ui.store_path` | `data/xq.db` | SQLite 归档路径 |
 
 ## 运行
@@ -105,7 +105,7 @@ python -m xq.main --debug-replay
 python -m xq.main --debug-replay --frame 02:01 --no-llm      # 单帧、模板兜底
 ```
 
-- 安全：服务只监听 `127.0.0.1`，REST 需要请求头 `X-Session-Token`（前端从 URL `?token=` 读取后带走），WS 首帧 `{type:'auth',token}` 校验；响应带固定 CSP、`X-Frame-Options: DENY`、`Cache-Control: no-store`。
+- 安全：服务默认监听 `0.0.0.0`（启动时同时打印本机与局域网访问 URL，可在 `config.local.yaml` 将 `ui.host` 设为 `127.0.0.1` 仅限本机）；REST 需要请求头 `X-Session-Token`（前端从 URL `?token=` 读取后带走），WS 首帧 `{type:'auth',token}` 校验；响应带固定 CSP、`X-Frame-Options: DENY`、`Cache-Control: no-store`。
 - 标定页：`/calibrate?token=<token>`（手动触发抓帧、画网格、保存 profile；图像只在该路由返回，不进入任何 `/api/*`）。
 
 ### 真机使用（adb 截图）
@@ -209,8 +209,8 @@ xiangqi-shifu/
 - [`DEVELOPMENT_PLAN.md`](DEVELOPMENT_PLAN.md) — v3.1 落地规划（调研核实结论 + 实施方案 + 模块/验收清单）。
 - [`THIRD_PARTY.md`](THIRD_PARTY.md) — 第三方组件逐项许可与来源。
 - [`CHANGELOG.md`](CHANGELOG.md) — 版本变更记录。
-- [`LICENSE`](LICENSE)（MIT）与 [`NOTICE`](NOTICE)。
+- [`LICENSE`](LICENSE)（MIT-NC）与 [`NOTICE`](NOTICE)。
 
 ## 许可
 
-本项目代码以 [MIT License](LICENSE) 发布（Copyright © 2026 ithuaji233）。
+本项目代码以 [MIT-NC（MIT Non-Commercial License）](LICENSE) 发布（Copyright © 2026 ithuaji233），仅限非商业用途；商业使用须事先取得版权持有人的书面许可。第三方组件保留各自许可，见 [`THIRD_PARTY.md`](THIRD_PARTY.md)。

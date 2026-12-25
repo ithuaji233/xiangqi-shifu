@@ -172,7 +172,7 @@ function onStreamUrl(ev: Event): void {
       <div class="form-row">
         <div class="label">
           显示对方威胁箭头
-          <small>标出对方如果继续走的最强反击</small>
+          <small>标出对方如果继续走的最强反击（最多 3 手，红/橙/黄）</small>
         </div>
         <button
           type="button"
