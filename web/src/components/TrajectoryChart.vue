@@ -13,6 +13,7 @@ const PLOT_W = W - ML - MR;
 const PLOT_H = H - MT - MB;
 const MID_Y = MT + PLOT_H / 2;
 const HALF = PLOT_H / 2;
+const MATE_PAD = 2;
 
 const COLORS = ['#17934a', '#2f6cb0', '#d97706', '#8a7fd0', '#8a8a8a'];
 
@@ -21,6 +22,12 @@ function colorOf(mp: number): string {
 }
 
 const raw = computed<TrajectoryPoint[]>(() => (state.engine.trajectory || []).filter((p) => p && p.depth > 0));
+
+const mySide = computed<'w' | 'b'>(() => (state.board.my_side === 'b' ? 'b' : 'w'));
+const mySideLabel = computed(() => (mySide.value === 'b' ? '执黑' : '执红'));
+function toMyScore(scoreRed: number): number {
+  return mySide.value === 'b' ? -scoreRed : scoreRed;
+}
 
 const depths = computed<number[]>(() => Array.from(new Set(raw.value.map((p) => p.depth))).sort((a, b) => a - b));
 
@@ -50,24 +57,48 @@ function yOf(score: number): number {
   return MID_Y - t * HALF;
 }
 
+interface SeriesPt {
+  x: number;
+  y: number;
+  hollow: boolean;
+  mate: boolean;
+  title: string;
+}
+
 interface Series {
   mp: number;
   color: string;
-  pts: { x: number; y: number; hollow: boolean; title: string }[];
+  pts: SeriesPt[];
 }
 
 const series = computed<Series[]>(() => {
   const out: Series[] = [];
   for (const mp of multipvs.value) {
     const items = raw.value
-      .filter((p) => (p.multipv || 1) === mp && p.score_type === 'cp' && typeof p.score_red === 'number')
+      .filter((p) => (p.multipv || 1) === mp && typeof p.score_red === 'number' && (p.score_type === 'cp' || p.score_type === 'mate'))
       .sort((a, b) => a.depth - b.depth);
-    const pts = items.map((p) => ({
-      x: xOf(p.depth),
-      y: yOf(p.score_red as number),
-      hollow: !!(p.reused || p.inexact),
-      title: `第 ${p.depth} 层 · 候选 #${mp} · 红方分数 ${p.score_red}${p.reused ? '（复用）' : ''}${p.inexact ? '（不精确）' : ''} · 首着 ${p.pv0 || '—'}`,
-    }));
+    const pts = items.map((p) => {
+      const sr = p.score_red as number;
+      const s = toMyScore(sr);
+      const note = `${p.reused ? '（复用）' : ''}${p.inexact ? '（不精确）' : ''}`;
+      if (p.score_type === 'mate') {
+        const top = s > 0;
+        return {
+          x: xOf(p.depth),
+          y: top ? MT + MATE_PAD : MT + PLOT_H - MATE_PAD,
+          hollow: false,
+          mate: true,
+          title: `第 ${p.depth} 层 · 候选 #${mp} · ${top ? '我方' : '对方'}可在 ${Math.abs(sr)} 步内成杀${note} · 首着 ${p.pv0 || '—'}`,
+        };
+      }
+      return {
+        x: xOf(p.depth),
+        y: yOf(s),
+        hollow: !!(p.reused || p.inexact),
+        mate: false,
+        title: `第 ${p.depth} 层 · 候选 #${mp} · 我方分数 ${s > 0 ? '+' : ''}${s}${note} · 首着 ${p.pv0 || '—'}`,
+      };
+    });
     out.push({ mp, color: colorOf(mp), pts });
   }
   return out;
@@ -83,17 +114,27 @@ interface MatePt {
 
 const mates = computed<MatePt[]>(() => {
   const out: MatePt[] = [];
-  for (const p of raw.value) {
-    if (p.score_type !== 'mate' || typeof p.score_red !== 'number') continue;
-    const top = p.score_red > 0;
+  const mps = multipvs.value;
+  const n = mps.length;
+  mps.forEach((mp, idx) => {
+    const first = raw.value
+      .filter((p) => (p.multipv || 1) === mp && p.score_type === 'mate' && typeof p.score_red === 'number')
+      .sort((a, b) => a.depth - b.depth)[0];
+    if (!first) return;
+    const sr = first.score_red as number;
+    const top = toMyScore(sr) > 0;
+    const base = xOf(first.depth);
+    let x = base + (idx - (n - 1) / 2) * 11;
+    if (base < ML + 44) x = ML + 8 + idx * 11;
+    else if (base > ML + PLOT_W - 44) x = ML + PLOT_W - 8 - (n - 1 - idx) * 11;
     out.push({
-      x: xOf(p.depth),
+      x,
       y: top ? MT - 7 : MT + PLOT_H + 7,
       top,
-      color: colorOf(p.multipv || 1),
-      title: `第 ${p.depth} 层 · 候选 #${p.multipv} · ${top ? '红方' : '黑方'}可在 ${Math.abs(p.score_red)} 步内成杀`,
+      color: colorOf(mp),
+      title: `第 ${first.depth} 层起 · 候选 #${mp} · ${top ? '我方' : '对方'}可在 ${Math.abs(sr)} 步内成杀（此后折线贴${top ? '顶' : '底'}）`,
     });
-  }
+  });
   return out;
 });
 
@@ -132,8 +173,13 @@ const switches = computed<SwitchMark[]>(() => {
 const ticks = computed(() => {
   const ds = depths.value;
   if (!ds.length) return [];
-  if (ds.length === 1) return [ds[0]];
-  return [ds[0], ds[ds.length - 1]];
+  if (ds.length <= 5) return ds;
+  const out: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    const d = ds[Math.round((i * (ds.length - 1)) / 4)];
+    if (!out.includes(d)) out.push(d);
+  }
+  return out;
 });
 
 function yLabel(y: number): string {
@@ -147,9 +193,9 @@ const hasData = computed(() => raw.value.length > 0);
   <section class="card">
     <div class="card-head">
       <span>思考轨迹</span>
-      <span class="badge blue" title="随搜索深度变化的主选与分数轨迹，来自 Pikafish 逐层 info">来源 Pikafish</span>
+      <span class="badge blue" title="随搜索深度变化的主选与分数轨迹（我方视角），来自 Pikafish 逐层 info">来源 Pikafish</span>
       <span class="spacer"></span>
-      <span class="small muted">纵轴：红方视角分数；横轴：搜索深度</span>
+      <span class="small muted">纵轴：我方（{{ mySideLabel }}）视角分数；横轴：搜索深度</span>
     </div>
 
     <div v-if="!hasData" class="muted small">暂无思考轨迹。分析开始后会按深度逐层记录。</div>
@@ -204,18 +250,19 @@ const hasData = computed(() => raw.value.length > 0);
 
           <!-- 数据点 -->
           <g v-for="s in series" :key="'pts-' + s.mp">
-            <circle
-              v-for="(p, i) in s.pts"
-              :key="'pt-' + s.mp + '-' + i"
-              :cx="p.x"
-              :cy="p.y"
-              :r="s.mp === 1 ? 3.4 : 2.6"
-              :fill="p.hollow ? '#fffcf5' : s.color"
-              :stroke="s.color"
-              stroke-width="1.4"
-            >
-              <title>{{ p.title }}</title>
-            </circle>
+            <template v-for="(p, i) in s.pts" :key="'pt-' + s.mp + '-' + i">
+              <circle
+                v-if="!p.mate"
+                :cx="p.x"
+                :cy="p.y"
+                :r="s.mp === 1 ? 3.4 : 2.6"
+                :fill="p.hollow ? '#fffcf5' : s.color"
+                :stroke="s.color"
+                stroke-width="1.4"
+              >
+                <title>{{ p.title }}</title>
+              </circle>
+            </template>
           </g>
 
           <!-- 成杀标记 -->
@@ -232,7 +279,7 @@ const hasData = computed(() => raw.value.length > 0);
       <div class="traj-legend">
         <span v-for="mp in multipvs.slice(0, 4)" :key="'lg-' + mp"><i :style="{ background: colorOf(mp) }"></i>候选 #{{ mp }}</span>
         <span><i style="background: transparent; border: 1.5px solid #7a7263"></i>空心点：复用/不精确</span>
-        <span>▲▼：成杀</span>
+        <span>▲▼：首次成杀（成杀后折线贴顶/底：我方/对方必胜）</span>
       </div>
     </template>
   </section>

@@ -202,7 +202,7 @@ def run_static() -> dict[str, Any]:
 
 def live_scan(*, frame: str = "04:59", level: str = "fast") -> dict[str, Any]:
     """跑一次真实离线流水线（模板兜底、不调 LLM），扫描全部 WS 事件与接口返回值。"""
-    from xq.config import get_config
+    from xq.config import replay_config
     from xq.pipeline import Pipeline
 
     violations: list[str] = []
@@ -212,7 +212,7 @@ def live_scan(*, frame: str = "04:59", level: str = "fast") -> dict[str, Any]:
         event_types[typ] = event_types.get(typ, 0) + 1
         violations.extend(scan_payload(payload, f"ws:{typ}"))
 
-    cfg = get_config()
+    cfg = replay_config()
     pipe = Pipeline(cfg, emit=emit, start_engines=False)
     pipe._llm_disabled = True
     pipe.settings["movetime_ms"] = 1000

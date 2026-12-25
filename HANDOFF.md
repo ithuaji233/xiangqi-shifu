@@ -1,7 +1,7 @@
 # HANDOFF — 象棋师父（xiangqi-shifu）v3.1 交接文档
 
 > 接手先读本文件；需求唯一来源是 v3.0 规格书与 `DEVELOPMENT_PLAN.md`（v3.1 落地版）。
-> 最后更新：2026-12-25（P0 全链路完成，t1–t8 验收通过；t9 文档完成；t10 已推送 `origin/main`：首提交 `7192d0e`）。
+> 最后更新：2026-12-25（P0 全链路完成，t1–t8 验收通过；t9 文档完成；t10 已推送 `origin/main`：首提交 `7192d0e`。之后新增：走子方恒为我方并驱动棋盘朝向与覆盖层半透明带框分色高亮、ScreenStream HTTP 采集（`http://192.168.15.70:8080`）、逻辑链倒序+限高滚动+分析期间增量展示与顶部阶段进度条、解说区「测试模型」按钮与 `POST /api/llm/test`、未识别时空棋盘占位、设置弹窗视频来源（http/screencap/replay）与推流地址并持久化到 `config.local.yaml`、解说区清理与 E401–E413 具体提示、局面评估嵌入导航栏右上角不再单列板块、候选着法与解说位置互换、解说五段卡片双栏展示、解说开头新增一段话总结且重点红色加粗、难度/思考/逻辑链三项设置加小字层面说明（导航栏与设置弹窗同源同步）；思考轨迹移至左列候选着法下方并改为我方视角分数；三项设置更名并调序为「引擎思考 / 引擎逻辑链 / 解说难度」；导航栏三项设置的小字说明移除，仅设置弹窗保留；思考轨迹成杀后折线贴顶/底、成杀标记只标首次、X 轴补齐 5 刻度；对方威胁方块框改为点线框）。
 
 ## 0. 当前状态（一句话）
 
@@ -115,8 +115,21 @@ capture → recognize(valid/low_conf/problems) → [confirm=False 且有问题 �
 
 **WS 事件**（信封 `{type,seq,ts,payload}`）：`state.board / state.status / engine.info / engine.trajectory / engine.done / chain.step / chain.done / facts.ready / probe.position（payload 或 null）/ llm.token / llm.done / blind.result / history.append / session.reset / engine.health`。
 
+**前端交互要点**（`web/src`）：
+- 逻辑链（`ChainPanel.vue`）倒序显示：最新步骤在最上、历史在下；`.chain-list` 限高（46vh，窄屏 60vh）并内部滚动。
+- 分析中不再清空旧内容：`store.applyStatus` 用 `enginePending/chainPending/commentaryPending` 标记各面板"更新中"；`state.board`（识别完成）→ `engine.info/done` → `chain.step/done` → `llm.token/done` 依次替换对应区域，期间旧棋盘/旧推荐/旧逻辑链/旧解说保留至新结果到达。
+- 工具栏分析按钮 busy 时显示 spinner「分析中…」；`AnalysisProgress.vue` 在顶部显示阶段进度条（抓取画面 → 识别棋盘 → 引擎推算 → 逻辑链实验 → AI 解说）；棋盘区在抓取/识别阶段显示蓝色提示条。
+- 棋盘区（`BoardPanel.vue`）始终渲染 `.board-frame`：未识别局面时适配器 `setPosition('')` 画空棋盘，下方 `.board-empty-hint` 提示「尚未识别局面 · 点击「分析」或按 F8 抓取画面并识别棋盘」，不再用文字占位框。
+- 棋盘覆盖层（`web/src/board/overlay.ts`）：`ARROW_STYLE` 配色为 首选绿 #16a34a / 次选蓝 #2563eb / 第三候选紫 #9333ea / 预览青 #0891b2 / 对方威胁橙 #d97706；`drawBox` 为每个落点/起点画半透明圆角框（同格只留最高等级框）。对方威胁（`threat`，`dash: true`）的箭头为虚线（`stroke-dasharray` 按格宽 0.24/0.17），其方块框为**点线框**（`stroke-dasharray` 点长 `max(1, 格宽×0.015)`、间隔 `max(4, 格宽×0.08)`，`stroke-linecap: round`，实测 64px 格为 `1.0 5.1`）；其余等级框为实线框。
+- 解说区（`Commentary.vue`）：五段解说卡片包在 `.comm-grid` 中双栏展示（`grid-template-columns: repeat(2, minmax(0, 1fr))`，gap 8px；窗口 ≤1020px 退回单列，`.comm-card` 不再自带 margin-bottom）；`.comm-grid` 首位第一格新增 `summary` 计算属性渲染的 `.comm-card.comm-summary`「总结」卡（与五段卡片一同按双栏网格排布，不跨列；淡金底 #fff9e8），仅在 `props.text` 非空时由前端按 `state.facts`（`opponent_last_move.cn` 及 captured/gives_check、`our_replies[0]` 首选与 `chain_steps[0]`、`threat_probe`（status=ok 取 cn+step）或 `intent_candidates[0]`（`intentLabel`+`supporting_steps[0]`））、`state.engine.lines`（multipv 最小时的 `scoreLabel`/`formatScore` 与 `myWdl(wdl_red, state.board.my_side)` 我方胜率）、`state.board.my_side` 确定性合成一段话，不改后端 prompt/guard；重点片段（对方着法、评估、引擎建议、威胁/意图、胜率）渲染为 `strong.sum-key`（`color: var(--danger)` 即 #c0392b，`font-weight: 700` 红色加粗），`[S#]` 仅在该步骤存在于 `state.chain.steps` 时渲染为可点击 `button.cite`（点击 emit `focus-step` 联动逻辑链高亮对应实验卡）；卡片头「解说」span 的 title 承载来源说明（已移除 `.comm-source` 条）；「测试模型」按钮调用 `POST /api/llm/test`（同步线程实测一次最小 LLM 请求，返回 `ok/error/message/model/base_url/configured/latency_ms/reply`），结果在 `.llm-test-note` 条与 toast 展示，8 秒后自动清空（下一轮 capturing 也清空）；降级条显示 `解说已降级为简版 · E4xx：具体原因（degradedReason）`，E401–E413 的中文原因在 `errors.ts`（与 `guard.py` 一一对应）。
+- 设置弹窗（`SettingsModal.vue`）：新增「视频来源」下拉（`http` 推流 / `screencap` USB ADB，当前为 `replay` 时额外显示 `replay` 项）与「推流地址」文本框（`@change` 提交，服务端拒绝非法值后回填服务端值）；二者经 `PUT /api/settings` 的 `capture_channel` / `stream_url` 更新，后端 `Pipeline.update_settings` 校验（`capture_channel ∈ replay/screencap/http`，`stream_url` 去空白、≤300 字符、无空白）后同步写入 `self.cfg.data["capture"]` 并调用 `_persist_capture()` 落盘 `config.local.yaml`，重启仍生效；`/api/health.capture` 返回 `channel` 与 `stream_url`。
+- 三项设置小字说明与命名顺序：`web/src/settingHints.ts` 的 `SETTING_HINTS`（difficulty / movetime / chain_level 各含 `short` 显示文案与 `detail` 悬停 title）是唯一文案来源。工具栏（`Toolbar.vue` 第二行）三项顺序固定为「引擎思考（movetime）→ 引擎逻辑链（chain_level）→ 解说难度（difficulty）」，仅平铺 `.tb-label` + `select`（不显示小字，`select` 的 `title` 为 detail 悬停提示）；小字说明只保留在设置弹窗（`SettingsModal.vue`）顶部前三行，与工具栏同名同序，`<small>` 显示 `short`（`title` 为 detail）。两处下拉绑定同一 `state.settings`，经 `updateSetting` 修改后自然同步。
+- 思考轨迹（`TrajectoryChart.vue`）：位于左列 `CandidateTable` 之下；纵轴与数据点/成杀标记/tooltip 均按**我方视角**（`state.board.my_side`，执黑时对 `score_red` 取负 `toMyScore`），卡片头右侧显示「纵轴：我方（执红/执黑）视角分数；横轴：搜索深度」。成杀（`score_type=mate`）以饱和值并入同一折线：我方胜贴顶（`y=MT+2`）、对方胜贴底（`y=MT+PLOT_H-2`），不再从折线中剔除（成杀层不画圆点）；▲▼ 标记每条候选只在首次成杀深度画一个（同深度多候选水平错开 11px），不逐层堆叠；X 轴最多 5 个等距深度刻度。
+- 局面评估（`EvalPanel.vue`）不再作为右侧栏的独立卡板块：以 `.tb-eval` 紧凑内联形式嵌在 `Toolbar.vue` 第一行最右（`margin-left:auto`），显示分数、一句话评价、红/黑胜率条、我方视角 WDL 迷你条、深度及不精确/bound/更新中/浅→深 Δ/假设局面等徽标；完整说明（来源 Pikafish、深度/选择、速度、节点、走子方）放在容器 title。无结果时显示「尚无结果」，`enginePending` 时显示「分析中…/更新中」。
+- 两栏布局（`App.vue`）：左列 `.left-col` 依次为 `BoardPanel`（棋盘）、`CandidateTable`（候选着法）、`TrajectoryChart`（思考轨迹）；右侧栏 `.right-col` 依次为 `Commentary`（解说）、`ChainPanel`（逻辑链）。盲测遮罩 `.blind-mask` 覆盖整个右侧栏。
+
 **REST**（除静态页外都在 `/api/`，需要 `X-Session-Token` 头；`/calibrate/frame`、`/calibrate/save` 额外接受 `?token=`）：
-`/api/state`、`POST /api/analyze`、`/api/stop`、`/api/board/correct`、`/api/side`、`/api/orientation`、`/api/blind/start`、`/api/blind/submit`、`/api/chain/replay`、`GET /api/chain/{step_id}/commands`、`/api/chain/position`、`/api/session/new`、`/api/replay`、`/api/history`（GET/POST）、`/api/export`（GET/POST：`md|iccs|cn|pgn|chain_json`）、`/api/settings`（GET/PUT/POST）、`/api/glossary`、`/api/health`、`/api/log`、`/api/frames`；图像只有 `GET /calibrate/frame`（PNG）与 `/calibrate`、`/calibrate.js`、`/calibrate/save`。
+`/api/state`、`POST /api/analyze`、`/api/stop`、`/api/board/correct`、`/api/side`、`/api/orientation`、`/api/blind/start`、`/api/blind/submit`、`/api/chain/replay`、`GET /api/chain/{step_id}/commands`、`/api/chain/position`、`/api/session/new`、`/api/replay`、`/api/history`（GET/POST）、`/api/export`（GET/POST：`md|iccs|cn|pgn|chain_json`）、`/api/settings`（GET/PUT/POST；`capture_channel`/`stream_url` 会写回 `config.local.yaml`）、`/api/glossary`、`/api/health`（`capture.channel`/`capture.stream_url` 实时反映设置）、`POST /api/llm/test`（实测 LLM 连通性）、`/api/log`、`/api/frames`；图像只有 `GET /calibrate/frame`（PNG）与 `/calibrate`、`/calibrate.js`、`/calibrate/save`。
 
 **链步骤四要素**：`hypothesis`（假设）→ `commands`（精确 UCI 命令，`(` 开头的占位表示 free 探针由主分析 info 流挖掘）→ `measurement`（测量）→ `verdict`（confirmed / refuted / inconclusive / aborted / unsupported）+ `caveats` + `is_counterfactual`。5 类一致性检查：`P3_mate_vs_P6`、`P0_sign_vs_deep`、`P7_loss_vs_P8`、`P13_dual_source`、`inexact_or_reused`（全 `result="pass"` 才算数）。
 
@@ -152,6 +165,8 @@ capture → recognize(valid/low_conf/problems) → [confirm=False 且有问题 �
 | 22 | `R4` 出现假阳性 | 字段名里 `frame` 合法（`replay_frames: number`），只有图像类键名/二进制/DataURI/base64 大串才禁 | `tools/check_r4.py` 的 `FORBIDDEN_KEY_RE` 不含 `frame`；`web/src` 禁 `v-html/innerHTML/<img/data:image` 等渲染 sink |
 | 23 | 新机器 `engine_capabilities.json` 缺失时探针降级 | 文件在 `bin/` 且被忽略 | 首次 `pipeline.start()`→`_ensure_engine` 会跑 `probe_capabilities` 重新生成；`capabilities_version` 变化会让 ProbeCache 失效重建 |
 | 24 | 换皮肤/换分辨率后识别全错 | profile 硬标定 `x0/y0/dx/dy/flip` | 走 `/calibrate?token=…` 重新标定生成新 profile + 新模板；旧 profile 不混用 |
+| 25 | 设置里切换视频来源/推流地址重启后丢 | `update_settings` 原只改内存 `self.settings` | `Pipeline.update_settings` 写回 `self.cfg.data["capture"]` 并 `_persist_capture()` 落盘 `config.local.yaml`（`yaml.safe_dump` 保留 `llm` 等其它段；`stream_url` 含空白或 >300 字符直接拒绝）；前端 `onStreamUrl` 提交后回填服务端值 |
+| 26 | 屏幕流 `http://192.168.15.70:8080/jpeg` 抓取超时 | 该地址在当时网络下不可达（E103） | 先用浏览器/`curl` 确认 ScreenStream 页面可访问；推流地址可在设置弹窗里直接改，抓取失败会走阶段错误提示并可重试 |
 
 ## 6. 调试命令
 

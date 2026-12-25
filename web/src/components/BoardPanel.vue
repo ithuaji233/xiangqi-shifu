@@ -14,7 +14,7 @@ import {
 } from '../store';
 import { errorLine } from '../errors';
 import { XiangqiBoardAdapter, type EditableMode } from '../board/adapter';
-import { clearOverlay, renderOverlay, type OverlayArrow, type OverlayData } from '../board/overlay';
+import { ARROW_STYLE, clearOverlay, renderOverlay, type ArrowKind, type OverlayArrow, type OverlayData } from '../board/overlay';
 import { parseBoardFen, validSquare } from '../board/fen';
 import { pieceNameFromFenChar } from '../board/pieceMap';
 import CounterfactualBanner from './CounterfactualBanner.vue';
@@ -43,10 +43,7 @@ const editableMode = computed<EditableMode>(() => {
   return 'none';
 });
 
-const orientation = computed<'red' | 'black'>(() => {
-  const o = state.settings.orientation || state.board.orientation || 'red';
-  return o === 'black' ? 'black' : 'red';
-});
+const orientation = computed<'red' | 'black'>(() => (state.board.side === 'b' ? 'black' : 'red'));
 
 const confirmMessage = computed(() => state.status.message || '识别结果存在不确定格或问题，请核对后继续。');
 
@@ -82,7 +79,7 @@ const overlayData = computed<OverlayData>(() => {
   const pv = state.probeView;
   const blind = blindWaiting.value;
   const editing = editableMode.value === 'correct';
-  const quiet = !!pv || blind || editing;
+  const quiet = !!pv || blind || editing || state.ui.enginePending;
 
   if (!quiet && state.status.stage === 'confirming') {
     for (const c of state.board.low_conf_cells || []) {
@@ -105,22 +102,22 @@ const overlayData = computed<OverlayData>(() => {
         from: best.from,
         to: best.to,
         kind: 'best',
-        title: `引擎首选 ${top?.cn || state.engine.bestmove || ''}`,
+        title: `首选 ${top?.cn || state.engine.bestmove || ''}`,
       });
     }
     if (state.settings.show_secondary_arrows) {
       const rest = [...state.engine.lines].sort((a, b) => a.multipv - b.multipv).slice(1, 3);
-      for (const ln of rest) {
+      rest.forEach((ln, idx) => {
         const mv = parseMove(ln.best_iccs);
-        if (mv) {
-          arrows.push({
-            from: mv.from,
-            to: mv.to,
-            kind: 'second',
-            title: `引擎次选 #${ln.multipv} ${ln.best_cn || ln.best_iccs || ''}`,
-          });
-        }
-      }
+        if (!mv) return;
+        const label = idx === 0 ? '次选' : '第三候选';
+        arrows.push({
+          from: mv.from,
+          to: mv.to,
+          kind: (idx === 0 ? 'second' : 'third') as ArrowKind,
+          title: `${label} #${ln.multipv} ${ln.best_cn || ln.best_iccs || ''}`,
+        });
+      });
     }
     if (state.settings.show_threat_arrow) {
       const tp = state.facts?.threat_probe;
@@ -293,12 +290,26 @@ const meta = computed(() => ({
 }));
 
 const editMode = computed(() => state.ui.editMode);
+
+const legendItems = computed(() => {
+  const present = new Set(overlayData.value.arrows.map((a) => a.kind));
+  return (['best', 'second', 'third', 'preview', 'threat'] as ArrowKind[])
+    .filter((k) => present.has(k))
+    .map((k) => ({ kind: k, label: ARROW_STYLE[k].label, color: ARROW_STYLE[k].color }));
+});
 </script>
 
 <template>
   <section class="board-panel">
     <div class="board-banners">
       <CounterfactualBanner />
+
+      <div v-if="state.busy && (state.status.stage === 'capturing' || state.status.stage === 'recognizing')" class="banner blue">
+        <span class="spinner"></span>
+        <strong>{{ state.status.stage === 'capturing' ? '正在抓取画面…' : '正在识别棋盘…' }}</strong>
+        <span v-if="hasBoard" class="small muted">当前暂显示上一轮棋盘，识别完成后立即刷新</span>
+        <span v-else class="small muted">识别完成后自动在空棋盘上摆出棋子</span>
+      </div>
 
       <div v-if="blindWaiting" class="banner blue">
         <strong>盲测模式</strong>
@@ -328,7 +339,6 @@ const editMode = computed(() => state.ui.editMode);
 
     <div ref="wrapRef" class="board-wrap">
       <div
-        v-show="hasBoard"
         class="board-frame"
         :class="{ cf: isCounterfactual }"
         :style="{ width: frameW + 'px', height: frameH + 'px' }"
@@ -336,11 +346,8 @@ const editMode = computed(() => state.ui.editMode);
         <div id="board" ref="hostRef" class="board-host" :style="{ width: frameW + 'px' }"></div>
         <svg ref="overlayRef" class="overlay-svg" aria-hidden="true"></svg>
       </div>
-      <div v-if="!hasBoard" class="board-placeholder" style="width: min(100%, 420px); min-height: 280px">
-        <div>
-          <strong>尚未识别局面</strong><br />
-          点击「分析」或按 F8 抓取画面并识别棋盘
-        </div>
+      <div v-if="!hasBoard" class="board-empty-hint muted small">
+        尚未识别局面 · 点击「分析」或按 F8 抓取画面并识别棋盘
       </div>
     </div>
 
@@ -358,6 +365,11 @@ const editMode = computed(() => state.ui.editMode);
       <span v-if="meta.countdown">倒计时 {{ meta.countdown }}</span>
       <span v-if="state.board.valid === false" class="badge danger">局面非法</span>
       <span v-if="meta.lowCount" class="badge warn">待确认格 {{ meta.lowCount }}</span>
+    </div>
+    <div v-if="legendItems.length" class="ov-legend">
+      <span v-for="it in legendItems" :key="it.kind" class="ov-legend-item">
+        <i :style="{ background: it.color }"></i>{{ it.label }}
+      </span>
     </div>
   </section>
 </template>

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue';
-import { cpLossLabel, formatScore } from '../format';
+import { cpLossLabel, formatScore, intentLabel, myWdl, pct, scoreLabel } from '../format';
 import { errorHint } from '../errors';
+import { state, testLlm } from '../store';
 import type { BlindResult, GlossaryTerm } from '../types';
 
 interface Props {
@@ -139,6 +140,83 @@ const rendered = computed<RenderSection[]>(() => {
   });
 });
 
+interface SumToken {
+  kind: 'text' | 'strong' | 'cite';
+  text: string;
+  step?: string;
+}
+
+const summary = computed<SumToken[] | null>(() => {
+  if (!props.text) return null;
+  const facts = state.facts;
+  const lines = [...state.engine.lines].sort((a, b) => a.multipv - b.multipv);
+  const top = lines.find((l) => l.score_red !== null && l.score_red !== undefined) || lines[0] || null;
+  const stepIds = new Set((state.chain?.steps || []).map((s) => s.id));
+  const out: SumToken[] = [];
+  const pushText = (s: string) => out.push({ kind: 'text', text: s });
+  const pushStrong = (s: string) => out.push({ kind: 'strong', text: s });
+  const pushCite = (id?: string | null) => {
+    if (id && stepIds.has(id)) out.push({ kind: 'cite', text: `[${id}]`, step: id });
+  };
+
+  const olm = facts?.opponent_last_move;
+  if (olm?.cn) {
+    pushText('对方上一手走 ');
+    pushStrong(olm.cn);
+    const extra: string[] = [];
+    if (olm.captured) extra.push('吃掉一子');
+    if (olm.gives_check) extra.push('并将军');
+    if (extra.length) pushText(`（${extra.join('，')}）`);
+    pushText('；');
+  }
+
+  if (top && top.score_red !== null && top.score_red !== undefined) {
+    pushText('当前局面');
+    pushStrong(`${scoreLabel(top.score_type, top.score_red)}（${formatScore(top.score_type, top.score_red)}）`);
+    pushText('；');
+  }
+
+  const reply = facts?.our_replies?.[0];
+  const bestCn = reply?.cn || top?.best_cn || '';
+  if (bestCn) {
+    pushText('引擎建议你走 ');
+    pushStrong(bestCn);
+    pushCite(reply?.chain_steps?.[0]);
+    pushText('；');
+  }
+
+  const tp = facts?.threat_probe;
+  if (tp && tp.status === 'ok' && tp.cn) {
+    pushText('如果不管，对方可能走 ');
+    pushStrong(tp.cn);
+    pushCite(tp.step);
+    pushText('；');
+  } else if (facts?.intent_candidates?.length) {
+    const ic = facts.intent_candidates[0];
+    const label = intentLabel(ic.id);
+    if (label) {
+      pushText('对方意图偏向 ');
+      pushStrong(label);
+      pushCite(ic.supporting_steps?.[0]);
+      pushText('；');
+    }
+  }
+
+  const mw = top ? myWdl(top.wdl_red, state.board.my_side) : null;
+  if (mw) {
+    pushText(`你执${state.board.my_side === 'w' ? '红' : '黑'}，胜率约 `);
+    pushStrong(pct(mw.win));
+    pushText('。');
+  }
+
+  if (!out.length) return null;
+  const lastTok = out[out.length - 1];
+  if (lastTok.kind === 'text' && lastTok.text.endsWith('；')) {
+    lastTok.text = `${lastTok.text.slice(0, -1)}。`;
+  }
+  return out;
+});
+
 function hasFocus(sec: RenderSection): boolean {
   return sec.sents.some((s) => s.hl);
 }
@@ -162,18 +240,32 @@ function clickCite(step?: string): void {
 <template>
   <section ref="rootRef" class="card">
     <div class="card-head">
-      <span>解说</span>
+      <span title="解说由 AI 生成，着法与结论均来自 Pikafish 可复现实验；点击 [S#] 可联动高亮对应逻辑链实验">解说</span>
       <span class="badge blue">来源 Pikafish · 深度 {{ depth }} · 链 {{ stepsCount }} 步</span>
       <span v-if="model" class="badge" title="解说模型">{{ model }}</span>
       <span v-if="cached" class="badge" title="命中本地缓存">缓存</span>
       <span v-if="attempts > 1" class="badge warn" title="校验失败后重试次数">重试 {{ attempts - 1 }} 次</span>
       <span class="spacer"></span>
+      <button
+        class="btn small"
+        :disabled="state.ui.llmTest.busy"
+        title="向 AI 模型发送一次最小请求，验证配置与连通性是否正常"
+        @click="testLlm()"
+      >
+        <span v-if="state.ui.llmTest.busy" class="spinner"></span>
+        {{ state.ui.llmTest.busy ? '测试中…' : '测试模型' }}
+      </button>
       <span v-if="streaming" class="small muted">生成中…</span>
+      <span v-else-if="state.ui.commentaryPending" class="small muted">等待新解说…</span>
     </div>
 
-    <div class="comm-source">
-      <strong>AI 解说</strong>
-      <span>解说由 AI 生成，所有着法与结论均来自 <b>Pikafish</b> 的可复现实验；点击 [S#] 可联动高亮对应逻辑链实验。</span>
+    <div
+      v-if="state.ui.llmTest.busy || state.ui.llmTest.done"
+      class="llm-test-note"
+      :class="{ ok: !state.ui.llmTest.busy && state.ui.llmTest.ok, bad: !state.ui.llmTest.busy && !state.ui.llmTest.ok }"
+    >
+      <template v-if="state.ui.llmTest.busy"><span class="spinner"></span> AI 模型测试中…</template>
+      <template v-else>AI 模型测试：{{ state.ui.llmTest.message }}</template>
     </div>
 
     <div v-if="blindResult" class="blind-result">
@@ -199,35 +291,62 @@ function clickCite(step?: string): void {
     </div>
 
     <div v-if="degraded" class="degraded-note">
-      解说已降级为简版<template v-if="errorCode"> · {{ errorCode }}（{{ errorHint(errorCode) }}）</template><template v-if="degradedReason"> · {{ degradedReason }}</template>
+      解说已降级为简版<template v-if="errorCode"> · {{ errorCode }}：{{ errorHint(errorCode) }}</template><template v-if="degradedReason">（{{ degradedReason }}）</template>
     </div>
 
     <div v-if="streaming && !text" class="muted small comm-typing">正在生成解说…</div>
-    <div v-if="!streaming && !text && !sections.length" class="muted small">尚无解说。完成一次分析后这里会生成五段讲解。</div>
+    <div
+      v-else-if="state.ui.commentaryPending && !text"
+      class="muted small"
+      style="display: flex; gap: 6px; align-items: center"
+    >
+      <span class="spinner"></span> 等待本轮解说生成（棋盘抓取、引擎推算与逻辑链完成后自动开始）…
+    </div>
+    <div v-else-if="!streaming && !text && !sections.length" class="muted small">尚无解说。完成一次分析后这里会生成五段讲解。</div>
 
-    <template v-for="sec in rendered" :key="sec.title">
-      <div class="comm-card" :class="{ highlight: hasFocus(sec) }">
-        <h4>{{ sec.title }}</h4>
-        <template v-if="sec.sents.length">
-          <p v-for="(s, i) in sec.sents" :key="i" class="sent-seg" :class="{ hl: s.hl }">
-            <template v-for="(t, j) in s.tokens" :key="j">
-              <span v-if="t.kind === 'term'" class="term" :title="t.title">{{ t.text }}</span>
-              <button
-                v-else-if="t.kind === 'cite'"
-                class="cite"
-                :class="{ active: focusStep === t.step }"
-                :title="`联动逻辑链实验 ${t.step}`"
-                @click="clickCite(t.step)"
-              >
-                {{ t.text }}
-              </button>
-              <template v-else>{{ t.text }}</template>
-            </template>
-          </p>
-        </template>
-        <p v-else-if="streaming" class="muted small comm-typing">…</p>
+    <div v-if="rendered.length" class="comm-grid">
+      <div v-if="summary" class="comm-card comm-summary">
+        <h4>总结</h4>
+        <p class="sum-line">
+          <template v-for="(t, j) in summary" :key="j">
+            <strong v-if="t.kind === 'strong'" class="sum-key">{{ t.text }}</strong>
+            <button
+              v-else-if="t.kind === 'cite'"
+              class="cite"
+              :class="{ active: focusStep === t.step }"
+              :title="`联动逻辑链实验 ${t.step}`"
+              @click="clickCite(t.step)"
+            >
+              {{ t.text }}
+            </button>
+            <template v-else>{{ t.text }}</template>
+          </template>
+        </p>
       </div>
-    </template>
+      <template v-for="sec in rendered" :key="sec.title">
+        <div class="comm-card" :class="{ highlight: hasFocus(sec) }">
+          <h4>{{ sec.title }}</h4>
+          <template v-if="sec.sents.length">
+            <p v-for="(s, i) in sec.sents" :key="i" class="sent-seg" :class="{ hl: s.hl }">
+              <template v-for="(t, j) in s.tokens" :key="j">
+                <span v-if="t.kind === 'term'" class="term" :title="t.title">{{ t.text }}</span>
+                <button
+                  v-else-if="t.kind === 'cite'"
+                  class="cite"
+                  :class="{ active: focusStep === t.step }"
+                  :title="`联动逻辑链实验 ${t.step}`"
+                  @click="clickCite(t.step)"
+                >
+                  {{ t.text }}
+                </button>
+                <template v-else>{{ t.text }}</template>
+              </template>
+            </p>
+          </template>
+          <p v-else-if="streaming" class="muted small comm-typing">…</p>
+        </div>
+      </template>
+    </div>
 
     <div v-if="streaming && text" class="small muted comm-typing">正在生成…</div>
   </section>

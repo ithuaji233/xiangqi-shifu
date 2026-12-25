@@ -384,6 +384,60 @@ class Commentator:
                     time.sleep(0.3)
         return None, last_err
 
+    # ---------- 连通性测试（最小请求，不计入缓存/日额度） ----------
+    def test_connection(self) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "ok": False,
+            "error": None,
+            "message": "",
+            "model": self.model,
+            "base_url": self.base_url,
+            "configured": False,
+            "latency_ms": 0,
+            "reply": "",
+        }
+        key = api_key(self.cfg)
+        if not key:
+            out["error"] = "E405"
+            out["message"] = "未配置 API Key（环境变量 XQ_API_KEY）"
+            return out
+        out["configured"] = True
+        t0 = time.monotonic()
+        try:
+            from openai import OpenAI
+
+            client = OpenAI(
+                api_key=key, base_url=self.base_url or None,
+                timeout=min(self.timeout_s, 15.0), max_retries=0,
+            )
+            resp = client.chat.completions.create(
+                model=self.model,
+                messages=[{"role": "user", "content": "请只回复：OK"}],
+                temperature=0,
+                max_tokens=16,
+                stream=False,
+                extra_body={"enable_thinking": False},
+            )
+            choices = getattr(resp, "choices", None) or []
+            msg = getattr(choices[0], "message", None) if choices else None
+            reply = str(getattr(msg, "content", "") or "").strip() if msg is not None else ""
+            latency = int((time.monotonic() - t0) * 1000)
+            out.update({
+                "ok": True,
+                "latency_ms": latency,
+                "reply": reply[:120],
+                "message": f"模型可用（{self.model}，{latency} ms）" + (f"，回复：{reply[:40]}" if reply else ""),
+            })
+            return out
+        except Exception as exc:
+            latency = int((time.monotonic() - t0) * 1000)
+            out.update({
+                "error": "E405",
+                "latency_ms": latency,
+                "message": f"{type(exc).__name__}: {exc}"[:300],
+            })
+            return out
+
     # ---------- 生成 ----------
     def _fallback(
         self,

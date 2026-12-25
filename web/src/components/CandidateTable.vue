@@ -58,11 +58,15 @@ function rowClass(line: EngineLine): Record<string, boolean> {
     <div class="card-head">
       <span>候选着法</span>
       <span class="badge blue" title="候选着法与主变全部来自本地 Pikafish（Multipv）">来源 Pikafish</span>
+      <span v-if="state.ui.enginePending" class="badge warn" title="新一轮引擎推算中，暂显示上一轮候选"><span class="spinner"></span> 更新中</span>
       <span class="spacer"></span>
       <span class="small muted">点击一行可在棋盘上预览首着</span>
     </div>
 
-    <div v-if="!lines.length" class="muted small">等待主引擎结果…</div>
+    <div v-if="!lines.length" class="muted small">
+      <template v-if="state.ui.enginePending"><span class="spinner"></span> 主引擎分析中…</template>
+      <template v-else>等待主引擎结果…</template>
+    </div>
 
     <table v-else class="cand-table">
       <thead>

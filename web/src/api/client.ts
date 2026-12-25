@@ -1,4 +1,4 @@
-import type { AppSnapshot, ChainLevel, CommandsData, GlossaryTerm, HealthData, ReplayResult, Settings } from '../types';
+import type { AppSnapshot, ChainLevel, CommandsData, GlossaryTerm, HealthData, LlmTestResult, ReplayResult, Settings } from '../types';
 
 let sessionToken = '';
 
@@ -86,5 +86,6 @@ export const api = {
     request<{ ok: boolean; settings: Settings; changed: string[] }>('PUT', '/api/settings', patch),
   glossary: () => request<{ ok: boolean; terms: Record<string, GlossaryTerm> }>('GET', '/api/glossary'),
   health: () => request<HealthData>('GET', '/api/health'),
+  testLlm: () => request<LlmTestResult>('POST', '/api/llm/test'),
   log: (payload: Record<string, unknown>) => request<{ ok: boolean }>('POST', '/api/log', payload),
 };

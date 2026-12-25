@@ -19,6 +19,7 @@ import type {
   GlossaryTerm,
   HealthData,
   HistoryItem,
+  LlmTestResult,
   Orientation,
   ProbeView,
   ReplayResult,
@@ -63,6 +64,10 @@ export interface UiState {
   bootError: string;
   liveCommentary: string;
   streaming: boolean;
+  enginePending: boolean;
+  chainPending: boolean;
+  commentaryPending: boolean;
+  llmTest: { busy: boolean; done: boolean; ok: boolean; message: string };
 }
 
 export interface AppState {
@@ -107,6 +112,7 @@ function defaultSettings(): Settings {
   return {
     chain_level: 'standard',
     difficulty: 'beginner',
+    my_side: 'w',
     orientation: 'red',
     board_theme: 'gmchess_wood',
     movetime_ms: 5000,
@@ -115,6 +121,8 @@ function defaultSettings(): Settings {
     chain_panel_expanded: true,
     show_probe_commands: false,
     auto_confirm_when_confident: true,
+    capture_channel: 'http',
+    stream_url: '',
   };
 }
 
@@ -156,6 +164,10 @@ export const state = reactive<AppState>({
     bootError: '',
     liveCommentary: '',
     streaming: false,
+    enginePending: false,
+    chainPending: false,
+    commentaryPending: false,
+    llmTest: { busy: false, done: false, ok: true, message: '' },
   },
 });
 
@@ -209,6 +221,7 @@ let socket: XqSocket | null = null;
 let booted = false;
 let tokenBuf = '';
 let rafId = 0;
+let llmTestTimer = 0;
 
 function flushTokens(): void {
   if (rafId) {
@@ -251,6 +264,9 @@ export function resetLocal(): void {
   state.history = [];
   state.ui.liveCommentary = '';
   state.ui.streaming = false;
+  state.ui.enginePending = false;
+  state.ui.chainPending = false;
+  state.ui.commentaryPending = false;
   state.ui.editMode = 'none';
   state.ui.focusStep = null;
   state.ui.focusOrigin = null;
@@ -263,6 +279,12 @@ export function resetLocal(): void {
   tokenBuf = '';
 }
 
+function pendingForStage(stage: string): { engine: boolean; chain: boolean; commentary: boolean } {
+  const idx = ['capturing', 'recognizing', 'thinking', 'probing', 'narrating'].indexOf(stage);
+  if (idx < 0) return { engine: false, chain: false, commentary: false };
+  return { engine: idx <= 2, chain: idx <= 3, commentary: true };
+}
+
 function applyStatus(st: StatusPayload): void {
   const prev = state.status.stage;
   state.status = {
@@ -273,34 +295,49 @@ function applyStatus(st: StatusPayload): void {
   };
   state.busy = ACTIVE_STAGES.has(state.status.stage);
   const next = state.status.stage;
-  if (next === 'thinking' && prev !== 'thinking') {
-    const health = state.engine.health;
-    state.engine = { ...defaultEngine(), health };
-    state.chain = null;
-    state.facts = null;
-    state.commentary = null;
+  // 新一轮分析开始：不整体清空旧结果，旧棋盘/评估/逻辑链/解说保留到新结果逐段到达
+  if (next === 'capturing' && !ACTIVE_STAGES.has(prev)) {
     state.liveSteps = [];
-    state.blind.result = null;
     state.probeView = null;
+    state.blind.result = null;
     state.ui.liveCommentary = '';
     state.ui.streaming = false;
     state.ui.previewMove = null;
     state.ui.focusStep = null;
     state.ui.focusOrigin = null;
     state.ui.commands = {};
+    state.ui.enginePending = true;
+    state.ui.chainPending = true;
+    state.ui.commentaryPending = true;
+    state.ui.llmTest = { busy: false, done: false, ok: true, message: '' };
+    if (llmTestTimer) {
+      window.clearTimeout(llmTestTimer);
+      llmTestTimer = 0;
+    }
     tokenBuf = '';
   }
   if (next === 'probing' && prev !== 'probing') {
     state.liveSteps = [];
+    state.ui.chainPending = true;
   }
   if (next === 'narrating') {
-    state.ui.streaming = true;
+    state.ui.streaming = false;
     state.ui.liveCommentary = '';
     tokenBuf = '';
   }
   if (next === 'blind_waiting') {
     state.ui.blindPending = false;
     state.blind.result = null;
+    state.ui.enginePending = false;
+    state.ui.chainPending = false;
+    state.ui.commentaryPending = false;
+    state.ui.streaming = false;
+  }
+  if (next === 'confirming' || next === 'idle' || next === 'done') {
+    state.ui.enginePending = false;
+    state.ui.chainPending = false;
+    state.ui.commentaryPending = false;
+    state.ui.streaming = false;
   }
   if (next === 'done') {
     state.ui.blindPending = false;
@@ -338,6 +375,10 @@ function applySnapshot(snap: AppSnapshot): void {
     probe_progress: snap.status?.probe_progress || { done: 0, total: 0 },
   };
   state.busy = !!snap.busy || ACTIVE_STAGES.has(state.status.stage);
+  const p = pendingForStage(state.status.stage);
+  state.ui.enginePending = p.engine;
+  state.ui.chainPending = p.chain;
+  state.ui.commentaryPending = p.commentary;
 }
 
 function upsertLine(info: EngineInfo): void {
@@ -378,6 +419,12 @@ function handleEvent(ev: WsEnvelope): void {
       break;
     case 'engine.info': {
       const info = p as EngineInfo;
+      if (state.ui.enginePending) {
+        const health = state.engine.health;
+        state.engine = { ...defaultEngine(), health };
+        state.facts = null;
+        state.ui.enginePending = false;
+      }
       state.engine.info = info;
       upsertLine(info);
       break;
@@ -385,11 +432,18 @@ function handleEvent(ev: WsEnvelope): void {
     case 'engine.trajectory':
       state.engine.trajectory = Array.isArray(p?.points) ? p.points : [];
       break;
-    case 'engine.done':
+    case 'engine.done': {
+      if (state.ui.enginePending) {
+        const health = state.engine.health;
+        state.engine = { ...defaultEngine(), health };
+        state.facts = null;
+        state.ui.enginePending = false;
+      }
       state.engine.bestmove = p?.bestmove ?? null;
       state.engine.ponder = p?.ponder ?? null;
       state.engine.lines = Array.isArray(p?.lines) ? p.lines : [];
       break;
+    }
     case 'chain.step': {
       const step = p as ChainStep;
       const i = state.liveSteps.findIndex((s) => s.id === step.id);
@@ -399,6 +453,7 @@ function handleEvent(ev: WsEnvelope): void {
     }
     case 'chain.done': {
       state.liveSteps = [];
+      state.ui.chainPending = false;
       state.chain = {
         chain_version: '1.0',
         engine_version: String(p?.engine_version || ''),
@@ -425,6 +480,7 @@ function handleEvent(ev: WsEnvelope): void {
       flushTokens();
       state.ui.streaming = false;
       state.ui.liveCommentary = '';
+      state.ui.commentaryPending = false;
       state.commentary = p as CommentaryData;
       break;
     case 'blind.result':
@@ -550,6 +606,27 @@ export async function analyze(opts: {
   }
 }
 
+export async function testLlm(): Promise<void> {
+  if (state.ui.llmTest.busy) return;
+  state.ui.llmTest = { busy: true, done: false, ok: true, message: '正在测试 AI 模型…' };
+  try {
+    const res: LlmTestResult = await api.testLlm();
+    const ok = !!res.ok;
+    const msg = res.message || (ok ? '模型可用' : '模型不可用');
+    state.ui.llmTest = { busy: false, done: true, ok, message: msg };
+    toast(ok ? `AI 模型测试通过：${msg}` : `AI 模型测试失败：${msg}`, ok ? 'ok' : 'error', ok ? 4000 : 7000);
+  } catch (err) {
+    const msg = err instanceof ApiError ? errorLine(err.code, err.message) : String(err);
+    state.ui.llmTest = { busy: false, done: true, ok: false, message: msg };
+    toast(`AI 模型测试失败：${msg}`, 'error', 7000);
+  }
+  if (llmTestTimer) window.clearTimeout(llmTestTimer);
+  llmTestTimer = window.setTimeout(() => {
+    llmTestTimer = 0;
+    if (!state.ui.llmTest.busy) state.ui.llmTest = { busy: false, done: false, ok: true, message: '' };
+  }, 8000);
+}
+
 export async function stopAnalysis(): Promise<void> {
   if (!isBusy()) return;
   try {
@@ -631,15 +708,27 @@ export async function correctBoard(boardFen: string): Promise<void> {
   }
 }
 
-export async function toggleSide(): Promise<void> {
+export async function setSide(side: Side): Promise<void> {
   if (isBusy() || state.probeView || isBlindWaiting()) return;
-  const side: Side = state.board.side === 'w' ? 'b' : 'w';
   try {
     const res = await api.side(side);
     if (res.ok && res.board) state.board = res.board as BoardPayload;
+    if (res.ok) {
+      const o: Orientation = side === 'b' ? 'black' : 'red';
+      state.settings.my_side = side;
+      state.settings.orientation = o;
+      state.board.my_side = side;
+      state.board.orientation = o;
+      state.board.side = side;
+    }
   } catch (err) {
     reportError(err);
   }
+}
+
+export async function toggleSide(): Promise<void> {
+  if (isBusy() || state.probeView || isBlindWaiting()) return;
+  await setSide(state.board.side === 'w' ? 'b' : 'w');
 }
 
 export async function setOrientation(o: Orientation): Promise<void> {

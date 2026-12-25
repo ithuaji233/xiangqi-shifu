@@ -280,6 +280,7 @@ export interface HistoryItem {
 export interface Settings {
   chain_level: ChainLevel;
   difficulty: string;
+  my_side?: Side;
   orientation: Orientation;
   board_theme: string;
   movetime_ms?: number;
@@ -288,6 +289,8 @@ export interface Settings {
   chain_panel_expanded: boolean;
   show_probe_commands: boolean;
   auto_confirm_when_confident: boolean;
+  capture_channel?: string;
+  stream_url?: string;
 }
 
 export interface BlindResult {
@@ -332,7 +335,7 @@ export interface HealthData {
   engine: EngineHealth;
   capabilities: { engine_version: string; capabilities_version: string; ok_list: string[]; unsupported: string[] };
   llm: { configured: boolean; model: string; base_url: string; difficulty: string };
-  capture: { channel: string; replay_frames: number };
+  capture: { channel: string; stream_url?: string; replay_frames: number };
   profile_id: string;
   busy: boolean;
   store: string;
@@ -384,4 +387,15 @@ export interface ReplayResult {
   new?: Record<string, string | null>;
   error?: string;
   message?: string;
+}
+
+export interface LlmTestResult {
+  ok: boolean;
+  error: string | null;
+  message: string;
+  model: string;
+  base_url: string;
+  configured: boolean;
+  latency_ms: number;
+  reply: string;
 }

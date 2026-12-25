@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .capture import AdbSource, CaptureError
+from .capture import AdbSource, CaptureError, HttpSource
 from .config import ROOT, Config, get_config
 from .export import EXPORT_FORMATS
 from .pipeline import LEVELS, Pipeline
@@ -454,6 +454,10 @@ def create_app(
     async def api_health():
         return pipe.health()
 
+    @app.post("/api/llm/test")
+    async def api_llm_test():
+        return await asyncio.to_thread(pipe.test_llm)
+
     @app.post("/api/log")
     async def api_log(request: Request):
         body = await _body(request)
@@ -490,6 +494,8 @@ def create_app(
                 if idx is not None:
                     return pipe.replay.load(pipe.replay.frames()[idx])
             return pipe.replay.bootstrap_image()
+        if channel == "http":
+            return HttpSource(str(cfg.get("capture.stream_url", "") or "")).capture()
         adb = AdbSource(cfg.get("device.serial"))
         return adb.capture()
 

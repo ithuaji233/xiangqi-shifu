@@ -12,8 +12,8 @@ import {
   toggleSide,
 } from './store';
 import Toolbar from './components/Toolbar.vue';
+import AnalysisProgress from './components/AnalysisProgress.vue';
 import BoardPanel from './components/BoardPanel.vue';
-import EvalPanel from './components/EvalPanel.vue';
 import CandidateTable from './components/CandidateTable.vue';
 import ChainPanel from './components/ChainPanel.vue';
 import TrajectoryChart from './components/TrajectoryChart.vue';
@@ -26,6 +26,7 @@ import AboutModal from './components/AboutModal.vue';
 const token = new URLSearchParams(window.location.search).get('token') || '';
 
 const commText = computed(() => (state.ui.streaming ? state.ui.liveCommentary : state.commentary?.text || ''));
+const commStreaming = computed(() => state.ui.streaming || state.status.stage === 'narrating');
 const depth = computed(() => state.facts?.meta.depth ?? state.engine.lines[0]?.depth ?? 0);
 const stepsCount = computed(() => state.chain?.steps.length ?? 0);
 
@@ -93,21 +94,21 @@ onBeforeUnmount(() => {
     </div>
 
     <Toolbar />
+    <AnalysisProgress />
 
     <div class="app-main">
       <div class="left-col">
         <BoardPanel />
+        <CandidateTable />
+        <TrajectoryChart />
       </div>
 
       <div class="right-wrap">
         <div class="right-col">
-          <EvalPanel />
-          <CandidateTable />
-          <ChainPanel />
-          <TrajectoryChart />
           <Commentary
+            v-show="!isBlindWaiting()"
             :text="commText"
-            :streaming="state.ui.streaming"
+            :streaming="commStreaming"
             :degraded="state.commentary?.degraded ?? false"
             :degraded-reason="state.commentary?.degraded_reason ?? null"
             :error-code="state.commentary?.error_code ?? null"
@@ -121,6 +122,7 @@ onBeforeUnmount(() => {
             :blind-result="state.blind.result"
             @focus-step="(id: string) => focusStep(id, 'commentary')"
           />
+          <ChainPanel />
         </div>
 
         <div v-if="isBlindWaiting()" class="blind-mask">

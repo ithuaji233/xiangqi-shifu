@@ -29,7 +29,7 @@ for _p in (ROOT / "src", ROOT / "tools"):
         sys.path.insert(0, str(_p))
 
 import check_r4  # noqa: E402
-from xq.config import Config, api_key, get_config  # noqa: E402
+from xq.config import Config, api_key, replay_config  # noqa: E402
 from xq.core.board import Position, ij_to_sq  # noqa: E402
 from xq.engine import IN_CHECK_FEN, MATE_FEN  # noqa: E402
 from xq.guard import SECTIONS, segment  # noqa: E402
@@ -536,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
         out_root = ROOT / out_root
     out_root.mkdir(parents=True, exist_ok=True)
 
-    cfg = get_config()
+    cfg = replay_config()
     key_configured = bool(api_key(cfg))
     r4_static = check_r4.run_static()
     r4_live: list[str] = []

@@ -19,13 +19,17 @@ const expanded = computed(() => state.settings.chain_panel_expanded !== false);
 const chain = computed(() => state.chain);
 const probing = computed(() => state.status.stage === 'probing');
 const liveSteps = computed(() => state.liveSteps);
+const liveStepsDesc = computed(() => [...liveSteps.value].reverse());
 const steps = computed(() => (chain.value ? chain.value.steps : []));
-const showLive = computed(() => (probing.value || liveSteps.value.length > 0) && !chain.value);
+const stepsDesc = computed(() => [...steps.value].reverse());
+const pending = computed(() => state.ui.chainPending);
+const showLive = computed(() => pending.value && (probing.value || liveSteps.value.length > 0));
 const progress = computed(() => state.status.probe_progress || { done: 0, total: 0 });
 
 const summary = computed(() => {
-  if (showLive.value) return `实验进行中，已完成 ${liveSteps.value.length} 步`;
+  if (showLive.value) return `实验进行中，已完成 ${liveSteps.value.length} 步（最新在上）`;
   const c = chain.value;
+  if (pending.value) return c ? `上一轮 ${c.steps.length} 步 · 等待新结果` : '等待新结果…';
   if (!c) return '';
   const parts = [`${c.steps.length} 步`];
   if (c.budget?.used_ms) parts.push(`用时 ${c.budget.used_ms} ms`);
@@ -62,27 +66,40 @@ function checkCls(result: string): string {
       <button class="btn small ghost" :title="expanded ? '收起逻辑链' : '展开逻辑链'">{{ expanded ? '▾' : '▸' }}</button>
       <span>逻辑链</span>
       <span class="badge blue" title="逻辑链中的每一步实验都由确定性 Pikafish 探针执行并可重放">来源 Pikafish</span>
-      <span v-if="showLive" class="spinner" title="实验运行中"></span>
+      <span v-if="pending" class="badge warn" title="新一轮逻辑链正在计算，旧结果暂存"><span class="spinner"></span> 更新中</span>
       <span class="small muted">{{ summary }}</span>
       <span class="spacer"></span>
       <span class="small muted">{{ expanded ? '点击收起' : '点击展开' }}</span>
     </div>
 
     <div v-if="expanded" style="margin-top: 8px">
-      <div v-if="!steps.length && !liveSteps.length && !probing" class="muted small">
+      <div v-if="!steps.length && !liveSteps.length && !pending" class="muted small">
         尚未运行逻辑链。分析时会自动运行确定性探针实验（假设 → 实验 → 数据 → 结论）。
+      </div>
+
+      <div
+        v-else-if="pending && !showLive && !steps.length"
+        class="muted small"
+        style="display: flex; gap: 6px; align-items: center"
+      >
+        <span class="spinner"></span>
+        主引擎分析中，完成后将自动运行探针实验…
       </div>
 
       <div v-else class="chain-list">
         <template v-if="showLive">
-          <div v-if="probing" class="small muted" style="display: flex; gap: 6px; align-items: center">
+          <div class="small muted" style="display: flex; gap: 6px; align-items: center">
             <span class="spinner"></span>
             探针实验进行中，已完成 {{ liveSteps.length }} 步<template v-if="progress.done">（当前进度 {{ progress.done }}）</template>…
           </div>
-          <ChainCard v-for="s in liveSteps" :key="s.id" :step="s" live />
+          <ChainCard v-for="s in liveStepsDesc" :key="'live-' + s.id" :step="s" live />
+          <template v-if="steps.length">
+            <div class="chain-prev-sep">上一轮逻辑链（等待新结果替换）</div>
+            <ChainCard v-for="s in stepsDesc" :key="'prev-' + s.id" :step="s" />
+          </template>
         </template>
         <template v-else>
-          <ChainCard v-for="s in steps" :key="s.id" :step="s" />
+          <ChainCard v-for="s in stepsDesc" :key="s.id" :step="s" />
         </template>
       </div>
 

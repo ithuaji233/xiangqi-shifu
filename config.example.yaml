@@ -1,8 +1,9 @@
 device:
   serial: null
 capture:
-  channel: replay            # replay（离线图片回放）| screencap（adb usb）
+  channel: replay            # replay（离线图片回放）| screencap（adb usb）| http（ScreenStream 屏幕流）
   replay_dir: tests/golden/jj_xiangqi_720x1600
+  stream_url: null           # http 通道：ScreenStream 地址，如 http://192.168.15.70:8080（页面基地址或 /jpeg、/mjpeg）
   stable_gap_ms: 180
   stable_tries: 3
 engine:

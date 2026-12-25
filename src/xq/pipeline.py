@@ -16,7 +16,7 @@ from typing import Any, Callable
 import yaml
 
 from . import replay_ops
-from .capture import AdbSource, CaptureError, ReplaySource
+from .capture import AdbSource, CaptureError, HttpSource, ReplaySource
 from .config import Config, get_config
 from .core.board import Position, ij_to_sq
 from .core.legal import is_legal_move
@@ -29,9 +29,16 @@ from .llm import Commentator, fallback_template
 from .probe.orchestrator import Orchestrator, ProbeCache, load_caps
 from .probe.session import ProbeSession
 from .protocol import Chain, ChainStep, FactsPack
-from .reader import Profile, TemplateSet, canon_of_screen, recognition_to_position, recognize
+from .reader import (
+    Profile,
+    TemplateSet,
+    canon_of_screen,
+    detect_screen_flip,
+    grid_to_position,
+    recognize,
+)
 from .store import Store
-from .validate import diff_step, infer_side, strict_validate
+from .validate import diff_step, strict_validate
 
 LEVELS = ("off", "fast", "standard", "deep")
 DIFFICULTIES = ("beginner", "intermediate", "research")
@@ -124,6 +131,7 @@ class Pipeline:
             "chain_level": lvl if lvl in LEVELS else "standard",
             "difficulty": diff if diff in DIFFICULTIES else "beginner",
             "movetime_ms": int(cfg.get("engine.movetime_ms", 5000)),
+            "my_side": "w",
             "orientation": "red",
             "board_theme": str(cfg.get("ui.board_theme", "gmchess_wood")),
             "show_secondary_arrows": bool(cfg.get("ui.show_secondary_arrows", True)),
@@ -131,6 +139,8 @@ class Pipeline:
             "chain_panel_expanded": bool(cfg.get("ui.chain_panel_expanded", True)),
             "show_probe_commands": bool(cfg.get("ui.show_probe_commands", False)),
             "auto_confirm_when_confident": bool(cfg.get("ui.auto_confirm_when_confident", True)),
+            "capture_channel": str(cfg.get("capture.channel", "replay") or "replay"),
+            "stream_url": str(cfg.get("capture.stream_url", "") or ""),
         }
 
     def _init_vision(self, golden_dir: str | Path | None) -> None:
@@ -242,17 +252,23 @@ class Pipeline:
         return self.cancel_event is not None and self.cancel_event.is_set()
 
     def _my_side(self) -> str:
-        return self.pos.side if self.pos is not None else "w"
+        side = str(self.settings.get("my_side", "w") or "w")
+        return side if side in ("w", "b") else "w"
+
+    @staticmethod
+    def _orientation_for(side: str) -> str:
+        return "black" if side == "b" else "red"
 
     def board_payload(self) -> dict[str, Any]:
         pos = self.pos
         rec = self.recognition or {}
+        side = self._my_side()
         return {
             "fen": pos.to_fen() if pos is not None else "",
             "board_fen": pos.board_fen() if pos is not None else "",
-            "side": pos.side if pos is not None else "w",
-            "my_side": self._my_side(),
-            "orientation": self.settings.get("orientation", "red"),
+            "side": side,
+            "my_side": side,
+            "orientation": self._orientation_for(side),
             "ply": int(self.ply),
             "confidence": rec.get("confidence", 1.0),
             "low_conf_cells": rec.get("low_conf_cells", []),
@@ -268,15 +284,18 @@ class Pipeline:
     # ------------------------------------------------------------------ 采集/识别
     def _capture(self, frame: str | int | None = None) -> tuple[Any, dict[str, Any]]:
         channel = str(self.cfg.get("capture.channel", "replay") or "replay")
-        if channel == "screencap":
+        if channel in ("screencap", "http"):
             if self.profile is None:
                 raise CaptureError("E202", "缺少标定 profile，请先在 /calibrate 完成标定")
-            adb = AdbSource(self.cfg.get("device.serial"))
-            img = adb.capture_stable(
-                self.profile.roi(),
-                int(self.cfg.get("capture.stable_gap_ms", 180)),
-                int(self.cfg.get("capture.stable_tries", 3)),
-            )
+            gap = int(self.cfg.get("capture.stable_gap_ms", 180))
+            tries = int(self.cfg.get("capture.stable_tries", 3))
+            if channel == "http":
+                src = HttpSource(str(self.cfg.get("capture.stream_url", "") or ""))
+                img = src.capture_stable(self.profile.roi(), gap, tries,
+                                         target_size=(self.profile.width, self.profile.height))
+            else:
+                adb = AdbSource(self.cfg.get("device.serial"))
+                img = adb.capture_stable(self.profile.roi(), gap, tries)
             return img, {"countdown": None, "file": None}
         if self.replay is None:
             raise CaptureError("E103", "当前为 replay 通道但找不到回放目录")
@@ -301,16 +320,17 @@ class Pipeline:
             raise CaptureError("E202", "缺少标定 profile 或模板，请先完成标定/模板自举")
         prof_probs = self.profile.check_image(img)
         rec = recognize(img, self.profile, self.templates)
-        pos_w = recognition_to_position(rec, self.profile, "w")
-        side_info = infer_side(pos_w, self.prev_pos, self.prev_side)
-        side = str(side_info.get("side", "w"))
-        side_known = bool(side_info.get("side_known"))
+        flip = detect_screen_flip(rec.get("grid") or [], self.profile.flip)
+        pos_w = grid_to_position(rec["grid"], flip, "w")
+        side = self._my_side()
+        side_known = True
         pos = pos_w.copy()
         pos.side = side
+        self.settings["orientation"] = self._orientation_for(side)
         sv = strict_validate(pos)
         low_conf_cells: list[dict[str, Any]] = []
         for lc in rec.get("low_conf", []):
-            i, j = canon_of_screen(int(lc["k"]), int(lc["r"]), self.profile.flip)
+            i, j = canon_of_screen(int(lc["k"]), int(lc["r"]), flip)
             low_conf_cells.append({
                 "square": ij_to_sq(i, j),
                 "r": lc.get("r"), "k": lc.get("k"),
@@ -335,7 +355,8 @@ class Pipeline:
             "profile_id": self.profile.profile_id,
             "ply": int(self.ply),
             "countdown": meta.get("countdown"),
-            "method": str(side_info.get("method", "")),
+            "method": "manual_my_side",
+            "flip": bool(flip),
             "grid": rec.get("grid"),
         }
         # 历史追踪（仅合法局面）
@@ -766,11 +787,16 @@ class Pipeline:
             return {"ok": False, "error": "E202", "message": "side 必须为 w 或 b"}
         if self.pos is not None:
             self.pos.side = side
+            self.settings["my_side"] = side
+            self.settings["orientation"] = self._orientation_for(side)
             if self.recognition:
                 self.recognition["side"] = side
                 self.recognition["fen"] = self.pos.to_fen()
             self._emit("state.board", self.board_payload())
-        return {"ok": True, "side": side, "board": self.board_payload()}
+        else:
+            self.settings["my_side"] = side
+            self.settings["orientation"] = self._orientation_for(side)
+        return {"ok": True, "side": side, "orientation": self._orientation_for(side), "board": self.board_payload()}
 
     def set_orientation(self, orientation: str) -> dict[str, Any]:
         if orientation not in ("red", "black"):
@@ -799,11 +825,13 @@ class Pipeline:
             return {"ok": False, "error": "E202", "message": f"FEN 非法：{exc}", "problems": []}
         if payload.get("side") in ("w", "b"):
             pos.side = str(payload["side"])
+        self.settings["my_side"] = pos.side if pos.side in ("w", "b") else self._my_side()
         problems = validate_position(pos)
         if problems:
             return {"ok": False, "error": "E202", "message": "局面非法",
                     "problems": [p.dict() for p in problems]}
         self.pos = pos
+        self.settings["orientation"] = self._orientation_for(pos.side)
         self.recognition = {
             **self.recognition,
             "fen": pos.to_fen(), "board_fen": pos.board_fen(), "side": pos.side,
@@ -872,6 +900,8 @@ class Pipeline:
             self.pos = Position.from_fen(str(data.get("fen") or ""))
         except Exception:
             return None
+        self.pos.side = self._my_side()
+        self.settings["orientation"] = self._orientation_for(self.pos.side)
         rec = dict(data.get("recognition") or {})
         rec.update({"fen": self.pos.to_fen(), "side": self.pos.side, "valid": True})
         self.recognition = rec
@@ -937,9 +967,10 @@ class Pipeline:
     # ------------------------------------------------------------------ 设置/历史/导出/健康
     def update_settings(self, payload: dict[str, Any]) -> dict[str, Any]:
         changed = []
-        for k in ("chain_level", "difficulty", "orientation", "board_theme", "movetime_ms",
+        for k in ("chain_level", "difficulty", "my_side", "orientation", "board_theme", "movetime_ms",
                   "show_secondary_arrows", "show_threat_arrow", "chain_panel_expanded",
-                  "show_probe_commands", "auto_confirm_when_confident"):
+                  "show_probe_commands", "auto_confirm_when_confident",
+                  "capture_channel", "stream_url"):
             if k not in payload:
                 continue
             v = payload[k]
@@ -947,8 +978,16 @@ class Pipeline:
                 continue
             if k == "difficulty" and str(v) not in DIFFICULTIES:
                 continue
+            if k == "my_side" and str(v) not in ("w", "b"):
+                continue
             if k == "orientation" and str(v) not in ("red", "black"):
                 continue
+            if k == "capture_channel" and str(v) not in ("replay", "screencap", "http"):
+                continue
+            if k == "stream_url":
+                v = str(v or "").strip()
+                if len(v) > 300 or any(ch.isspace() for ch in v):
+                    continue
             if k in ("show_secondary_arrows", "show_threat_arrow", "chain_panel_expanded",
                      "show_probe_commands", "auto_confirm_when_confident"):
                 v = bool(v)
@@ -961,9 +1000,46 @@ class Pipeline:
                     continue
             self.settings[k] = v
             changed.append(k)
-        if "orientation" in changed:
+        if "capture_channel" in changed or "stream_url" in changed:
+            cap = self.cfg.data.setdefault("capture", {})
+            if not isinstance(cap, dict):
+                cap = {}
+                self.cfg.data["capture"] = cap
+            cap["channel"] = str(self.settings.get("capture_channel", "http"))
+            cap["stream_url"] = str(self.settings.get("stream_url", "") or "")
+            self._persist_capture()
+        if "my_side" in changed:
+            side = self._my_side()
+            self.settings["orientation"] = self._orientation_for(side)
+            if self.pos is not None:
+                self.pos.side = side
+                if self.recognition:
+                    self.recognition["side"] = side
+                    self.recognition["fen"] = self.pos.to_fen()
             self._emit("state.board", self.board_payload())
-        return {"ok": True, "settings": dict(self.settings), "changed": changed}
+        elif "orientation" in changed:
+            self._emit("state.board", self.board_payload())
+        return {"ok": True, "settings": dict(self.settings), "changed": changed, "orientation": self.settings.get("orientation")}
+
+    def _persist_capture(self) -> None:
+        """把视频来源与推流地址写入 config.local.yaml，重启后仍然生效。"""
+        path = self.cfg.resolve("config.local.yaml")
+        try:
+            data = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        cap = data.get("capture")
+        if not isinstance(cap, dict):
+            cap = {}
+            data["capture"] = cap
+        cap["channel"] = str(self.settings.get("capture_channel", "http"))
+        cap["stream_url"] = str(self.settings.get("stream_url", "") or "")
+        try:
+            path.write_text(yaml.safe_dump(data, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        except Exception:
+            pass
 
     def history_list(self) -> list[dict[str, Any]]:
         return list(self.history)
@@ -1054,6 +1130,21 @@ class Pipeline:
             "busy": bool(self.busy),
         }
 
+    def test_llm(self) -> dict[str, Any]:
+        """实际调用一次 LLM 验证连通性（供前端「测试模型」按钮）。"""
+        if self.commentator is None:
+            return {
+                "ok": False,
+                "error": "E405",
+                "message": f"解说器未初始化：{self._llm_init_error or '未知原因'}",
+                "model": str(self.cfg.get("llm.model", "")),
+                "base_url": str(self.cfg.get("llm.base_url", "")),
+                "configured": False,
+                "latency_ms": 0,
+                "reply": "",
+            }
+        return self.commentator.test_connection()
+
     def health(self) -> dict[str, Any]:
         caps = self.caps or {}
         checks = caps.get("checks") or {}
@@ -1080,6 +1171,7 @@ class Pipeline:
             },
             "capture": {
                 "channel": str(self.cfg.get("capture.channel", "replay")),
+                "stream_url": str(self.cfg.get("capture.stream_url", "") or ""),
                 "replay_frames": len(self.replay.frames()) if self.replay is not None else 0,
             },
             "profile_id": self.profile.profile_id if self.profile is not None else "",

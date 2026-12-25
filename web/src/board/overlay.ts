@@ -1,7 +1,7 @@
 /** 自研 SVG 覆盖层：坐标全部来自 xiangqiboard 渲染的 [data-square] 的 getBoundingClientRect 相对偏移。 */
 const NS = 'http://www.w3.org/2000/svg';
 
-export type ArrowKind = 'best' | 'second' | 'preview' | 'threat';
+export type ArrowKind = 'best' | 'second' | 'third' | 'preview' | 'threat';
 
 export interface OverlayArrow {
   from: string;
@@ -18,12 +18,17 @@ export interface OverlayData {
   hints: string[];
 }
 
-const ARROW_STYLE: Record<ArrowKind, { color: string; width: number; dash?: boolean; opacity: number }> = {
-  best: { color: '#17934a', width: 0.15, opacity: 0.88 },
-  preview: { color: '#2f6cb0', width: 0.12, opacity: 0.85 },
-  second: { color: '#2f6cb0', width: 0.075, opacity: 0.78 },
-  threat: { color: '#d97706', width: 0.10, dash: true, opacity: 0.92 },
+/** 推荐等级配色：首选绿、次选蓝、第三候选紫、预览青、威胁橙（虚线）。 */
+export const ARROW_STYLE: Record<ArrowKind, { color: string; label: string; width: number; dash?: boolean; opacity: number }> = {
+  best: { color: '#16a34a', label: '首选', width: 0.15, opacity: 0.9 },
+  second: { color: '#2563eb', label: '次选', width: 0.10, opacity: 0.84 },
+  third: { color: '#9333ea', label: '第三候选', width: 0.085, opacity: 0.78 },
+  preview: { color: '#0891b2', label: '预览', width: 0.12, opacity: 0.88 },
+  threat: { color: '#d97706', label: '对方威胁', width: 0.10, dash: true, opacity: 0.92 },
 };
+
+const KIND_RANK: Record<ArrowKind, number> = { best: 5, preview: 4, second: 3, third: 2, threat: 1 };
+const DRAW_ORDER: ArrowKind[] = ['threat', 'third', 'second', 'preview', 'best'];
 
 const sigMap = new WeakMap<SVGSVGElement, string>();
 
@@ -192,6 +197,34 @@ function drawHint(g: SVGGElement, svg: SVGSVGElement, container: HTMLElement, sq
   g.appendChild(circle);
 }
 
+function drawBox(g: SVGGElement, svg: SVGSVGElement, container: HTMLElement, sq: string, kind: ArrowKind, title: string): void {
+  const c = squareCenter(container, svg, sq);
+  if (!c) return;
+  const st = ARROW_STYLE[kind];
+  const s = c.size * 0.92;
+  const rect = el('rect', {
+    x: c.x - s / 2,
+    y: c.y - s / 2,
+    width: s,
+    height: s,
+    rx: c.size * 0.16,
+    ry: c.size * 0.16,
+    fill: st.color,
+    'fill-opacity': 0.18,
+    stroke: st.color,
+    'stroke-opacity': 0.95,
+    'stroke-width': Math.max(2, c.size * 0.055),
+  });
+  if (st.dash) {
+    rect.setAttribute('stroke-dasharray', `${Math.max(1, c.size * 0.015).toFixed(1)} ${Math.max(4, c.size * 0.08).toFixed(1)}`);
+    rect.setAttribute('stroke-linecap', 'round');
+  }
+  const tip = el('title');
+  tip.textContent = title;
+  rect.appendChild(tip);
+  g.appendChild(rect);
+}
+
 /** 重绘覆盖层。几何尺寸或图元签名变化时才重绘。 */
 export function renderOverlay(svg: SVGSVGElement, data: OverlayData, animate = true): void {
   const container = svg.parentElement;
@@ -211,6 +244,7 @@ export function renderOverlay(svg: SVGSVGElement, data: OverlayData, animate = t
 
   const root = el('g');
   const gRings = el('g');
+  const gBoxes = el('g');
   const gArrows = el('g');
   const gHints = el('g');
   const gLow = el('g');
@@ -221,9 +255,25 @@ export function renderOverlay(svg: SVGSVGElement, data: OverlayData, animate = t
   if (data.lastMoveFrom) {
     drawRing(gRings, svg, container, data.lastMoveFrom, '#e6a817', 0.05, true, `对方上一手 ${data.lastMoveFrom} → ${data.lastMoveTo || ''}`);
   }
+  // 每个落点/起点只画最强等级的框，次选先画、首选后画（首选在上层）
+  const boxKind = new Map<string, ArrowKind>();
+  for (const a of data.arrows) {
+    for (const sq of [a.from, a.to]) {
+      const cur = boxKind.get(sq);
+      if (!cur || KIND_RANK[a.kind] > KIND_RANK[cur]) boxKind.set(sq, a.kind);
+    }
+  }
+  for (const kind of DRAW_ORDER) {
+    for (const a of data.arrows) {
+      if (a.kind !== kind) continue;
+      const label = `${ARROW_STYLE[kind].label} ${a.from}→${a.to}`;
+      for (const sq of [a.from, a.to]) {
+        if (boxKind.get(sq) === kind) drawBox(gBoxes, svg, container, sq, kind, label);
+      }
+    }
+  }
   // 次选先画、首选后画（首选在上层）
-  const order: ArrowKind[] = ['second', 'preview', 'threat', 'best'];
-  for (const kind of order) {
+  for (const kind of DRAW_ORDER) {
     for (const a of data.arrows) {
       if (a.kind === kind) drawArrow(gArrows, svg, container, a, doAnim);
     }
@@ -232,6 +282,7 @@ export function renderOverlay(svg: SVGSVGElement, data: OverlayData, animate = t
   for (const sq of data.lowConf) drawLowConf(gLow, svg, container, sq);
 
   root.appendChild(gRings);
+  root.appendChild(gBoxes);
   root.appendChild(gHints);
   root.appendChild(gArrows);
   root.appendChild(gLow);

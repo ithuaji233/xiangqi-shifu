@@ -24,60 +24,65 @@ const npsText = computed(() => {
   if (!v) return '';
   return v >= 1000000 ? `${(v / 1000000).toFixed(2)}M` : `${Math.round(v / 1000)}k`;
 });
+const statTip = computed(() => {
+  const parts = ['评估、候选着法与箭头全部由本地 Pikafish 引擎计算'];
+  const l = topLine.value;
+  if (l) {
+    let s = `深度 ${l.depth}`;
+    if (l.seldepth) s += ` / 选择 ${l.seldepth}`;
+    if (npsText.value) s += ` · 速度 ${npsText.value} 节点/秒`;
+    if (l.nodes) s += ` · 节点 ${l.nodes}`;
+    parts.push(s);
+  }
+  parts.push(`走子方：${state.board.side === 'w' ? '红方' : '黑方'}`);
+  return parts.join(' · ');
+});
 </script>
 
 <template>
-  <section class="card">
-    <div class="card-head">
-      <span>局面评估</span>
-      <span class="badge blue" title="评估、候选着法与箭头全部由本地 Pikafish 引擎计算">来源 Pikafish</span>
-      <span v-if="state.probeView" class="badge warn">假设局面查看中（下方仍为真实局面评估）</span>
-      <span class="spacer"></span>
-      <span v-if="topLine" class="badge">深度 {{ topLine.depth }}</span>
-      <span v-if="topLine?.inexact" class="badge warn" title="该结果来自复用或未完全收敛的层">不精确</span>
-      <span v-if="topLine?.bound" class="badge warn">{{ topLine.bound }}</span>
-    </div>
+  <div class="tb-eval" :title="statTip">
+    <span class="tb-label">评估</span>
 
-    <div v-if="!topLine" class="muted small">尚无引擎分析结果。点击「分析」或按 F8 开始。</div>
+    <template v-if="!topLine">
+      <span v-if="state.ui.enginePending" class="small muted"><span class="spinner"></span> 分析中…</span>
+      <span v-else class="small muted">尚无结果</span>
+    </template>
 
     <template v-else>
-      <div class="eval-bar" :title="`红方 ${pct(pRed)} · 黑方 ${pct(1 - pRed)}`">
+      <span class="eval-score" :style="{ color: (topLine.score_red ?? 0) >= 0 ? '#a93128' : '#23272c' }">
+        {{ formatScore(topLine.score_type, topLine.score_red) }}
+      </span>
+      <span class="tb-eval-label">{{ scoreLabel(topLine.score_type, topLine.score_red) }}</span>
+      <span v-if="topLine.score_type === 'mate'" class="badge">成杀</span>
+
+      <div class="eval-bar" :title="`红方胜率 ${pct(pRed)} · 黑方胜率 ${pct(1 - pRed)}`">
         <div class="red" :style="{ width: redPct + '%' }"></div>
         <div class="black" :style="{ flex: 1 }"></div>
       </div>
-      <div class="wdl-row" style="margin-top: 4px">
-        <span>红方 {{ pct(pRed) }}</span>
-        <span style="flex: 1"></span>
-        <span>黑方 {{ pct(1 - pRed) }}</span>
-      </div>
+      <span class="small muted">红 {{ pct(pRed) }} · 黑 {{ pct(1 - pRed) }}</span>
 
-      <div style="display: flex; align-items: baseline; gap: 10px; margin-top: 6px; flex-wrap: wrap">
-        <span class="eval-score" :style="{ color: (topLine.score_red ?? 0) >= 0 ? '#a93128' : '#23272c' }">
-          {{ formatScore(topLine.score_type, topLine.score_red) }}
-        </span>
-        <span style="font-weight: 600">{{ scoreLabel(topLine.score_type, topLine.score_red) }}</span>
-        <span class="badge" v-if="topLine.score_type === 'mate'">成杀</span>
-        <span class="badge gold" v-if="advance">
-          浅 {{ formatScore('cp', advance.shallow) }} → 深 {{ formatScore('cp', advance.deep) }}（Δ {{ advance.delta > 0 ? '+' : '' }}{{ advance.delta }}）
-        </span>
-      </div>
-
-      <div v-if="mw" class="wdl-row" style="margin-top: 6px">
-        <span class="small">我方视角</span>
-        <div class="wdl-meter" :title="`我 ${pct(mw.win)} · 和 ${pct(mw.draw)} · 对方 ${pct(mw.loss)}`">
+      <template v-if="mw">
+        <div class="wdl-meter" :title="`我方视角：我 ${pct(mw.win)} · 和 ${pct(mw.draw)} · 对方 ${pct(mw.loss)}`">
           <div class="w" :style="{ width: pct(mw.win) }"></div>
           <div class="d" :style="{ width: pct(mw.draw) }"></div>
           <div class="l" :style="{ width: pct(mw.loss) }"></div>
         </div>
-        <span>我 {{ pct(mw.win) }} · 和 {{ pct(mw.draw) }} · 对方 {{ pct(mw.loss) }}</span>
-      </div>
+        <span class="small muted">我 {{ pct(mw.win) }}</span>
+      </template>
 
-      <div class="small muted" style="margin-top: 6px; display: flex; gap: 10px; flex-wrap: wrap">
-        <span>深度 {{ topLine.depth }}<template v-if="topLine.seldepth"> / 选择 {{ topLine.seldepth }}</template></span>
-        <span v-if="npsText">速度 {{ npsText }} 节点/秒</span>
-        <span v-if="topLine.nodes">节点 {{ topLine.nodes }}</span>
-        <span>走子方：{{ state.board.side === 'w' ? '红方' : '黑方' }}</span>
-      </div>
+      <span class="badge">深度 {{ topLine.depth }}</span>
+      <span v-if="topLine.inexact" class="badge warn" title="该结果来自复用或未完全收敛的层">不精确</span>
+      <span v-if="topLine.bound" class="badge warn">{{ topLine.bound }}</span>
+      <span
+        v-if="advance"
+        class="badge gold"
+        :title="`浅层 ${formatScore('cp', advance.shallow)} → 深度 ${formatScore('cp', advance.deep)}（Δ ${advance.delta > 0 ? '+' : ''}${advance.delta}）`"
+      >
+        浅→深 Δ {{ advance.delta > 0 ? '+' : '' }}{{ advance.delta }}
+      </span>
     </template>
-  </section>
+
+    <span v-if="state.ui.enginePending" class="badge warn" title="新一轮引擎推算中，暂显示上一轮结果"><span class="spinner"></span> 更新中</span>
+    <span v-if="state.probeView" class="badge warn" title="正在查看假设局面，导航栏评估仍为真实局面">假设局面查看中</span>
+  </div>
 </template>

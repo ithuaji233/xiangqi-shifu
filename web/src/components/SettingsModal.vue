@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { state, updateSetting } from '../store';
+import { setSide, state, updateSetting } from '../store';
 import { getToken } from '../api/client';
-import type { ChainLevel, Orientation, Settings } from '../types';
+import { SETTING_HINTS } from '../settingHints';
+import type { ChainLevel, Settings } from '../types';
 
 type BoolKey =
   | 'show_secondary_arrows'
@@ -32,16 +33,28 @@ function onChainLevel(ev: Event): void {
   void updateSetting({ chain_level: (ev.target as HTMLSelectElement).value as ChainLevel });
 }
 
-function onOrientation(ev: Event): void {
-  void updateSetting({ orientation: (ev.target as HTMLSelectElement).value as Orientation });
-}
-
 function onTheme(ev: Event): void {
   void updateSetting({ board_theme: (ev.target as HTMLSelectElement).value });
 }
 
+function onMySide(ev: Event): void {
+  void setSide((ev.target as HTMLSelectElement).value === 'b' ? 'b' : 'w');
+}
+
 function onMovetime(ev: Event): void {
   void updateSetting({ movetime_ms: Number((ev.target as HTMLSelectElement).value) });
+}
+
+function onCaptureChannel(ev: Event): void {
+  void updateSetting({ capture_channel: (ev.target as HTMLSelectElement).value });
+}
+
+function onStreamUrl(ev: Event): void {
+  const el = ev.target as HTMLInputElement;
+  const v = el.value.trim();
+  void updateSetting({ stream_url: v }).then(() => {
+    el.value = state.settings.stream_url || '';
+  });
 }
 </script>
 
@@ -56,20 +69,22 @@ function onMovetime(ev: Event): void {
 
       <div class="form-row">
         <div class="label">
-          解说难度
-          <small>影响解说用词深度，不改动引擎计算</small>
+          引擎思考
+          <small :title="SETTING_HINTS.movetime.detail">{{ SETTING_HINTS.movetime.short }}</small>
         </div>
-        <select class="select" :value="s.difficulty" @change="onDifficulty">
-          <option value="beginner">入门</option>
-          <option value="intermediate">进阶</option>
-          <option value="research">研究</option>
+        <select class="select" :value="String(s.movetime_ms ?? 5000)" @change="onMovetime">
+          <option value="3000">3 秒</option>
+          <option value="5000">5 秒</option>
+          <option value="8000">8 秒</option>
+          <option value="12000">12 秒</option>
+          <option value="20000">20 秒</option>
         </select>
       </div>
 
       <div class="form-row">
         <div class="label">
-          逻辑链档位
-          <small>探针实验中假设 → 实验 → 数据 → 结论的深度</small>
+          引擎逻辑链
+          <small :title="SETTING_HINTS.chain_level.detail">{{ SETTING_HINTS.chain_level.short }}</small>
         </div>
         <select class="select" :value="s.chain_level" @change="onChainLevel">
           <option value="off">关闭</option>
@@ -81,12 +96,51 @@ function onMovetime(ev: Event): void {
 
       <div class="form-row">
         <div class="label">
-          棋盘方向
-          <small>红方在下或黑方在下</small>
+          解说难度
+          <small :title="SETTING_HINTS.difficulty.detail">{{ SETTING_HINTS.difficulty.short }}</small>
         </div>
-        <select class="select" :value="s.orientation" @change="onOrientation">
-          <option value="red">红方在下</option>
-          <option value="black">黑方在下</option>
+        <select class="select" :value="s.difficulty" @change="onDifficulty">
+          <option value="beginner">入门</option>
+          <option value="intermediate">进阶</option>
+          <option value="research">研究</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="label">
+          视频来源
+          <small>USB ADB 走 adb screencap 抓图；推流走 ScreenStream HTTP 画面</small>
+        </div>
+        <select class="select" :value="s.capture_channel" @change="onCaptureChannel">
+          <option value="http">推流（HTTP）</option>
+          <option value="screencap">USB ADB（screencap）</option>
+          <option v-if="s.capture_channel === 'replay'" value="replay">离线回放（replay）</option>
+        </select>
+      </div>
+
+      <div class="form-row">
+        <div class="label">
+          推流地址
+          <small>ScreenStream 页面基地址（自动取 /jpeg）或 /mjpeg 流地址，仅推流来源使用</small>
+        </div>
+        <input
+          class="text-input"
+          type="text"
+          :value="s.stream_url || ''"
+          placeholder="http://192.168.15.70:8080"
+          spellcheck="false"
+          @change="onStreamUrl"
+        />
+      </div>
+
+      <div class="form-row">
+        <div class="label">
+          我方阵营
+          <small>我执红方或黑方；走子方永远视为我方，所选阵营显示在下方</small>
+        </div>
+        <select class="select" :value="state.board.my_side || state.board.side" @change="onMySide">
+          <option value="w">我执红方</option>
+          <option value="b">我执黑方</option>
         </select>
       </div>
 
@@ -97,20 +151,6 @@ function onMovetime(ev: Event): void {
         </div>
         <select class="select" :value="s.board_theme" @change="onTheme">
           <option value="gmchess_wood">木纹（gmchess）</option>
-        </select>
-      </div>
-
-      <div class="form-row">
-        <div class="label">
-          主引擎思考时间
-          <small>每次分析时主引擎的限时</small>
-        </div>
-        <select class="select" :value="String(s.movetime_ms ?? 5000)" @change="onMovetime">
-          <option value="3000">3 秒</option>
-          <option value="5000">5 秒</option>
-          <option value="8000">8 秒</option>
-          <option value="12000">12 秒</option>
-          <option value="20000">20 秒</option>
         </select>
       </div>
 

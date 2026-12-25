@@ -74,6 +74,14 @@ def get_config() -> Config:
     return Config(data)
 
 
+def replay_config() -> Config:
+    """离线回放/验收工具用：强制 replay 通道，忽略本地 config.local.yaml 的 http/screencap。"""
+    cfg = get_config()
+    data = copy.deepcopy(cfg.data)
+    data.setdefault("capture", {})["channel"] = "replay"
+    return Config(data)
+
+
 def api_key(cfg: Config | None = None) -> str:
     cfg = cfg or get_config()
     env_name = cfg.get("llm.api_key_env", "XQ_API_KEY")

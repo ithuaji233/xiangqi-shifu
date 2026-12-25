@@ -120,6 +120,30 @@ def canon_of_screen(k: int, r: int, flip: bool) -> tuple[int, int]:
     return k, r
 
 
+def detect_screen_flip(grid: list[list[str | None]], default: bool = False) -> bool:
+    """按棋子分布判断屏幕视角：红方在上（flip=True）还是红方在下（flip=False）。"""
+    king_r: list[int] = []
+    king_b: list[int] = []
+    red_rows: list[int] = []
+    for r, row in enumerate(grid):
+        for v in row:
+            if not v:
+                continue
+            if v == "rK":
+                king_r.append(r)
+            elif v == "bK":
+                king_b.append(r)
+            if v[0] == "r":
+                red_rows.append(r)
+    if king_r:
+        return (sum(king_r) / len(king_r)) < 4.5
+    if king_b:
+        return (sum(king_b) / len(king_b)) > 4.5
+    if red_rows:
+        return (sum(red_rows) / len(red_rows)) < 4.5
+    return default
+
+
 def screen_of_canon(i: int, j: int, flip: bool) -> tuple[int, int]:
     if flip:
         return 8 - i, 9 - j
@@ -141,6 +165,16 @@ def cell_features(p: np.ndarray) -> tuple[float, str, np.ndarray, int, int]:
     m = (red if rn > dn else dark) & _CORE_U8
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, _KERNEL)
     return ws, side, m.astype(bool), rn, dn
+
+
+def center_mask(m: np.ndarray) -> np.ndarray:
+    """按像素质心平移到 patch 中心，消除棋子绘制位置抖动导致的错位。"""
+    ys, xs = np.nonzero(m)
+    if len(xs) == 0:
+        return m
+    dx = int(round((m.shape[1] - 1) / 2.0 - float(xs.mean())))
+    dy = int(round((m.shape[0] - 1) / 2.0 - float(ys.mean())))
+    return np.roll(np.roll(m, dy, 0), dx, 1)
 
 
 def iou_shift(a: np.ndarray, b: np.ndarray, radius: int = 2) -> tuple[float, tuple[int, int]]:
@@ -195,10 +229,11 @@ class TemplateSet:
                 ws, side, mask, _, _ = cell_features(profile.patch(img, k, r))
                 if ws < 0.5 or side != d["code"][0]:
                     continue
+                cm = center_mask(mask)
                 tlist = self.masks.setdefault(d["code"], [])
-                best = max((iou_shift(mask, t)[0] for t in tlist), default=0.0)
+                best = max((iou_shift(cm, center_mask(t))[0] for t in tlist), default=0.0)
                 if best < min_iou:
-                    tlist.append(mask)
+                    tlist.append(cm)
                     added += 1
         return added
 
@@ -226,6 +261,7 @@ def recognize(img: np.ndarray, profile: Profile, templates: TemplateSet) -> dict
     grid: list[list[str | None]] = []
     detail: list[list[dict[str, Any] | None]] = []
     low_conf: list[dict[str, Any]] = []
+    ctpl = {code: [center_mask(t) for t in tlist] for code, tlist in templates.masks.items()}
     for r in range(10):
         grow: list[str | None] = []
         drow: list[dict[str, Any] | None] = []
@@ -236,13 +272,14 @@ def recognize(img: np.ndarray, profile: Profile, templates: TemplateSet) -> dict
                 grow.append(None)
                 drow.append(None)
                 continue
+            cm = center_mask(mask)
             scores: list[tuple[float, str]] = []
-            for code, tlist in templates.masks.items():
+            for code, tlist in ctpl.items():
                 if code[0] != side:
                     continue
                 best = 0.0
                 for t in tlist:
-                    val, _ = iou_shift(mask, t)
+                    val, _ = iou_shift(cm, t)
                     if val > best:
                         best = val
                 scores.append((best, code))

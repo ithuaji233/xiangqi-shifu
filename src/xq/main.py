@@ -15,7 +15,7 @@ from typing import Any
 import uvicorn
 
 from . import __version__
-from .config import Config, get_config
+from .config import Config, get_config, replay_config
 from .pipeline import LEVELS, Pipeline
 from .server import create_app
 
@@ -100,6 +100,8 @@ def _run_window(url: str, port: int, token: str, args: argparse.Namespace, cfg: 
 
 def _serve(args: argparse.Namespace) -> int:
     cfg = get_config()
+    if getattr(args, "source", None):
+        cfg.data.setdefault("capture", {})["channel"] = args.source
     token = args.token or secrets.token_urlsafe(24)
     pipe = Pipeline(cfg, start_engines=False)
     app = create_app(cfg, pipeline=pipe, token=token, debug=args.debug, start_engines=True)
@@ -128,7 +130,7 @@ def _serve(args: argparse.Namespace) -> int:
 
 
 def _debug_replay(args: argparse.Namespace) -> int:
-    cfg = get_config()
+    cfg = replay_config()
     pipe = Pipeline(cfg, emit=_cli_emit if args.verbose else None, start_engines=False)
     if args.no_llm:
         pipe._llm_disabled = True
@@ -190,6 +192,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--verbose", "-v", action="store_true", help="打印流水线事件")
     p.add_argument("--port", type=int, default=0, help="监听端口（默认 OS 随机）")
     p.add_argument("--token", default=None, help="固定会话 token（默认每次随机）")
+    p.add_argument("--source", default=None, choices=["replay", "screencap", "http"],
+                   help="覆盖 capture.channel（serve 模式）：replay | screencap | http")
     return p
 
 
